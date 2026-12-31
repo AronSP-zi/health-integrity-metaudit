@@ -175,69 +175,549 @@ def build_masked_subpanel_canvas(gray_arr: np.ndarray, boxes: list[tuple[int, in
     return canvas
 
 
+@dataclass(frozen=True)
+class SubpanelMatchResult:
+    """Resultado determinista de verificación geométrica + NCC entre sub-paneles o intra-panel (IMG-03)."""
+
+    detected: bool
+    inliers: int
+    pair: tuple[int, int]
+    flip_mode: str  # "none" | "flip_h" | "flip_v"
+    rotation_deg: float
+    scale: float
+    ncc: float
+    overlap_frac: float
+    transform_label: str
+    is_intra_panel: bool = False
+
+
+_EMPTY_SUBPANEL_RESULT = SubpanelMatchResult(
+    detected=False,
+    inliers=0,
+    pair=(-1, -1),
+    flip_mode="none",
+    rotation_deg=0.0,
+    scale=1.0,
+    ncc=0.0,
+    overlap_frac=0.0,
+    transform_label="",
+    is_intra_panel=False,
+)
+
+
+def _dominant_chromatic_channel(rgb_crop: np.ndarray) -> str | None:
+    """Clasifica el canal cromático dominante de un sub-panel de inmunofluorescencia (None si es gris/campo claro)."""
+    if rgb_crop.ndim != 3 or rgb_crop.shape[2] < 3 or rgb_crop.size == 0:
+        return None
+    r = rgb_crop[..., 0].astype(np.float32)
+    g = rgb_crop[..., 1].astype(np.float32)
+    b = rgb_crop[..., 2].astype(np.float32)
+
+    cmax = np.maximum(np.maximum(r, g), b)
+    cmin = np.minimum(np.minimum(r, g), b)
+    chroma = cmax - cmin
+
+    fg_mask = cmax >= 35.0
+    if float(np.mean(fg_mask)) < 0.02:
+        return None
+    sat_mask = fg_mask & (chroma >= 20.0)
+    if float(np.mean(sat_mask)) < 0.02:
+        return None
+    if float(np.mean(chroma[fg_mask])) < 18.0:
+        return None
+
+    mr = float(np.mean(r[sat_mask]))
+    mg = float(np.mean(g[sat_mask]))
+    mb = float(np.mean(b[sat_mask]))
+
+    if mr >= 1.35 * max(mg, mb):
+        return "red"
+    if mg >= 1.35 * max(mr, mb):
+        return "green"
+    if mb >= 1.35 * max(mr, mg):
+        return "blue"
+    if min(mr, mg) >= 1.35 * mb and abs(mr - mg) / max(mr, mg, 1.0) < 0.35:
+        return "yellow"
+    if min(mr, mb) >= 1.35 * mg and abs(mr - mb) / max(mr, mb, 1.0) < 0.35:
+        return "magenta"
+    if min(mg, mb) >= 1.35 * mr and abs(mg - mb) / max(mg, mb, 1.0) < 0.35:
+        return "cyan"
+    return "mixed"
+
+
+def _is_multichannel_if_pair(
+    rgb_a: np.ndarray | None,
+    rgb_b: np.ndarray | None,
+    *,
+    flip_mode: str,
+    signed_angle_deg: float,
+    scale: float,
+) -> bool:
+    """Filtro anti-ruido de inmunofluorescencia multicanal (nunca descarta si hubo espejo o giro >= 15°)."""
+    if rgb_a is None or rgb_b is None:
+        return False
+    if flip_mode != "none":
+        return False
+    if abs(signed_angle_deg) >= 5.0:
+        return False
+    if not (0.95 <= scale <= 1.05):
+        return False
+    ch_a = _dominant_chromatic_channel(rgb_a)
+    ch_b = _dominant_chromatic_channel(rgb_b)
+    if ch_a is None or ch_b is None:
+        return False
+    return ch_a != ch_b
+
+
+def _compute_masked_ncc(
+    a_gray: np.ndarray,
+    warped_b: np.ndarray,
+    mask: np.ndarray,
+    *,
+    min_pixels: int = 400,
+) -> float:
+    """Calcula el producto interno normalizado de Hilbert (NCC centrado en media) sobre la máscara válida."""
+    if int(np.count_nonzero(mask)) < min_pixels:
+        return 0.0
+    va = a_gray[mask].astype(np.float64)
+    vb = warped_b[mask].astype(np.float64)
+    if float(np.std(va)) < 6.0 or float(np.std(vb)) < 6.0:
+        return 0.0
+    va_c = va - float(np.mean(va))
+    vb_c = vb - float(np.mean(vb))
+    denom = float(np.linalg.norm(va_c) * np.linalg.norm(vb_c))
+    if denom < 1e-6:
+        return 0.0
+    return float(np.dot(va_c, vb_c) / denom)
+
+
+def _format_transform_label(
+    *,
+    flip_mode: str,
+    angle_360: float,
+    scale: float,
+    inliers: int,
+    ncc: float,
+) -> str:
+    """Construye la etiqueta literal de transformación geométrica + inliers + NCC."""
+    if flip_mode == "flip_h":
+        if abs(angle_360 - 180.0) <= 5.0:
+            prefix = f"espejo_vertical (espejo_horizontal + rot={angle_360:.1f}°)"
+        else:
+            prefix = f"espejo_horizontal + rot={angle_360:.1f}°"
+    elif flip_mode == "flip_v":
+        prefix = f"espejo_vertical + rot={angle_360:.1f}°"
+    else:
+        prefix = f"directo + rot={angle_360:.1f}°"
+    return f"{prefix} + zoom={scale:.2f}x | inliers={inliers} | NCC={ncc:.2f}"
+
+
+def _evaluate_sift_pair(
+    a_gray: np.ndarray,
+    kp_a: Any,
+    des_a: Any,
+    b_cand: np.ndarray,
+    kp_b: Any,
+    des_b: Any,
+    bf: Any,
+    *,
+    flip_mode: str,
+    pair: tuple[int, int],
+    min_inliers: int,
+    ncc_threshold: float,
+    min_overlap_frac: float,
+    is_intra_panel: bool = False,
+    rgb_a: np.ndarray | None = None,
+    rgb_b: np.ndarray | None = None,
+) -> SubpanelMatchResult | None:
+    """Evalúa un par (A, B_cand) con Lowe ratio + estimateAffinePartial2D (seed=0) + warpAffine + NCC."""
+    import cv2
+
+    if des_a is None or des_b is None or len(kp_a) < min_inliers or len(kp_b) < min_inliers:
+        return None
+
+    raw_m = bf.knnMatch(des_a, des_b, k=2)
+    good = [
+        m
+        for pair_m in raw_m
+        if len(pair_m) == 2
+        for m, n in (pair_m,)
+        if m.distance < 0.72 * n.distance
+    ]
+
+    if is_intra_panel:
+        # Descartar coincidencias triviales sobre el eje de simetría y deduplicar pares simétricos (p, q)/(q, p)
+        h_a, w_a = a_gray.shape
+        min_axis_sep = max(24.0, 0.08 * float(min(h_a, w_a)))
+        filtered_good = []
+        seen_undirected: set[tuple[tuple[int, int], tuple[int, int]]] = set()
+        for m in good:
+            xa, ya = kp_a[m.queryIdx].pt
+            xb_f, yb_f = kp_b[m.trainIdx].pt
+            if flip_mode == "flip_h":
+                xb_orig, yb_orig = (float(w_a - 1) - xb_f), yb_f
+            else:
+                xb_orig, yb_orig = xb_f, (float(h_a - 1) - yb_f)
+            if math.hypot(xb_orig - xa, yb_orig - ya) < min_axis_sep:
+                continue
+            p1 = (int(round(xa / 4.0)), int(round(ya / 4.0)))
+            p2 = (int(round(xb_orig / 4.0)), int(round(yb_orig / 4.0)))
+            edge = (p1, p2) if p1 <= p2 else (p2, p1)
+            if edge in seen_undirected:
+                continue
+            seen_undirected.add(edge)
+            filtered_good.append(m)
+        good = filtered_good
+
+    if len(good) < min_inliers:
+        return None
+
+    # Mapeo B_cand -> A para alinear B_cand sobre el lienzo de A mediante cv2.warpAffine
+    pts_src = np.float32([kp_b[m.trainIdx].pt for m in good]).reshape(-1, 1, 2)
+    pts_dst = np.float32([kp_a[m.queryIdx].pt for m in good]).reshape(-1, 1, 2)
+
+    cv2.setRNGSeed(0)
+    M, mask = cv2.estimateAffinePartial2D(
+        pts_src,
+        pts_dst,
+        method=cv2.RANSAC,
+        ransacReprojThreshold=4.0,
+        maxIters=2000,
+        confidence=0.99,
+    )
+    if M is None or mask is None:
+        return None
+
+    inlier_flags = mask.ravel() > 0
+    inliers = int(np.sum(inlier_flags))
+    if inliers < min_inliers:
+        return None
+
+    scale = math.hypot(float(M[0, 0]), float(M[1, 0]))
+    if not (0.5 <= scale <= 2.0):
+        return None
+
+    raw_angle = math.degrees(math.atan2(float(M[1, 0]), float(M[0, 0])))
+    angle_360 = raw_angle % 360.0
+    if angle_360 >= 359.95:
+        angle_360 = 0.0
+    signed_angle = ((raw_angle + 180.0) % 360.0) - 180.0
+
+    # Filtro anti-ruido de inmunofluorescencia multicanal (solo entre sub-paneles distintos sin espejo ni rotación)
+    if not is_intra_panel and _is_multichannel_if_pair(
+        rgb_a,
+        rgb_b,
+        flip_mode=flip_mode,
+        signed_angle_deg=signed_angle,
+        scale=scale,
+    ):
+        return None
+
+    h_a, w_a = a_gray.shape
+    warped_b = cv2.warpAffine(
+        b_cand.astype(np.float32),
+        M,
+        (w_a, h_a),
+        flags=cv2.INTER_LINEAR,
+        borderMode=cv2.BORDER_CONSTANT,
+        borderValue=0.0,
+    )
+    ones_mask = np.full(b_cand.shape, 255, dtype=np.uint8)
+    warped_mask = cv2.warpAffine(
+        ones_mask,
+        M,
+        (w_a, h_a),
+        flags=cv2.INTER_NEAREST,
+        borderMode=cv2.BORDER_CONSTANT,
+        borderValue=0,
+    )
+    kernel = np.ones((3, 3), dtype=np.uint8)
+    valid_mask = cv2.erode(warped_mask, kernel, iterations=1) > 127
+
+    min_panel_area = float(min(a_gray.size, b_cand.size))
+    full_overlap_frac = float(np.count_nonzero(valid_mask)) / max(min_panel_area, 1.0)
+
+    best_ncc = 0.0
+    best_overlap_frac = 0.0
+
+    # 1. NCC sobre la máscara completa de solapamiento (duplicación/solapamiento de campo)
+    if not is_intra_panel and full_overlap_frac >= min_overlap_frac:
+        ncc_full = _compute_masked_ncc(a_gray, warped_b, valid_mask)
+        if ncc_full > best_ncc:
+            best_ncc = ncc_full
+            best_overlap_frac = full_overlap_frac
+
+    # 2. NCC sobre la región delimitada por inliers RANSAC (rescata parches duplicados >= min_overlap_frac dentro de sub-paneles distintos o copy-move intra-panel)
+    inlier_dst_pts = pts_dst[inlier_flags].reshape(-1, 2)
+    if inlier_dst_pts.shape[0] >= min_inliers:
+        x0 = max(0, int(math.floor(float(np.min(inlier_dst_pts[:, 0])))))
+        x1 = min(w_a, int(math.ceil(float(np.max(inlier_dst_pts[:, 0])))) + 1)
+        y0 = max(0, int(math.floor(float(np.min(inlier_dst_pts[:, 1])))))
+        y1 = min(h_a, int(math.ceil(float(np.max(inlier_dst_pts[:, 1])))) + 1)
+        if (x1 - x0) >= 24 and (y1 - y0) >= 24:
+            roi_mask = np.zeros_like(valid_mask, dtype=bool)
+            roi_mask[y0:y1, x0:x1] = True
+            roi_mask &= valid_mask
+            roi_px = int(np.count_nonzero(roi_mask))
+            roi_frac = float(roi_px) / max(min_panel_area, 1.0)
+            req_frac = 0.06 if is_intra_panel else min_overlap_frac
+            req_px = 2500 if is_intra_panel else 400
+            if roi_frac >= req_frac and roi_px >= req_px:
+                ncc_roi = _compute_masked_ncc(a_gray, warped_b, roi_mask, min_pixels=req_px)
+                if ncc_roi > best_ncc:
+                    best_ncc = ncc_roi
+                    best_overlap_frac = roi_frac
+
+    if best_ncc < ncc_threshold:
+        return None
+
+    label = _format_transform_label(
+        flip_mode=flip_mode,
+        angle_360=angle_360,
+        scale=scale,
+        inliers=inliers,
+        ncc=best_ncc,
+    )
+    return SubpanelMatchResult(
+        detected=True,
+        inliers=inliers,
+        pair=pair,
+        flip_mode=flip_mode,
+        rotation_deg=round(angle_360, 1),
+        scale=round(scale, 2),
+        ncc=round(best_ncc, 3),
+        overlap_frac=round(best_overlap_frac, 3),
+        transform_label=label,
+        is_intra_panel=is_intra_panel,
+    )
+
+
+def detect_intra_panel_mirror_sift(
+    gray: np.ndarray,
+    *,
+    min_inliers: int = 25,
+    ncc_mirrored_min: float = 0.72,
+    min_panel_dim: int = 220,
+) -> SubpanelMatchResult:
+    """IMG-03 determinístico intra-panel espejado: evalúa A vs flip_h(A) y flip_v(A) descartando el eje de simetría."""
+    import cv2
+
+    h, w = gray.shape
+    if min(h, w) < min_panel_dim:
+        return _EMPTY_SUBPANEL_RESULT
+
+    sift = cv2.SIFT_create(nfeatures=600)
+    bf = cv2.BFMatcher(cv2.NORM_L2)
+    kp_a, des_a = sift.detectAndCompute(gray, None)
+    if des_a is None or len(kp_a) < min_inliers:
+        return _EMPTY_SUBPANEL_RESULT
+
+    best: SubpanelMatchResult = _EMPTY_SUBPANEL_RESULT
+    for flip_mode, flip_code in (("flip_h", 1), ("flip_v", 0)):
+        flipped = cv2.flip(gray, flip_code)
+        kp_f, des_f = sift.detectAndCompute(flipped, None)
+        cand = _evaluate_sift_pair(
+            gray,
+            kp_a,
+            des_a,
+            flipped,
+            kp_f,
+            des_f,
+            bf,
+            flip_mode=flip_mode,
+            pair=(1, 1),
+            min_inliers=min_inliers,
+            ncc_threshold=ncc_mirrored_min,
+            min_overlap_frac=0.15,
+            is_intra_panel=True,
+        )
+        if cand is not None and (cand.inliers, cand.ncc) > (best.inliers, best.ncc):
+            best = cand
+    return best
+
+
+def detect_subpanel_duplicates_sift_detailed(
+    gray: np.ndarray,
+    boxes: list[tuple[int, int, int, int]],
+    *,
+    rgb: np.ndarray | None = None,
+    min_inliers: int = 25,
+    ncc_direct_min: float = 0.70,
+    ncc_mirrored_min: float = 0.72,
+    min_overlap_frac: float = 0.15,
+    check_intra_mirror: bool = True,
+) -> SubpanelMatchResult:
+    """IMG-03 determinístico entre sub-paneles (directo + espejado H/V + rotación + zoom + NCC + filtro IF multicanal)."""
+    import cv2
+
+    if not boxes:
+        return _EMPTY_SUBPANEL_RESULT
+
+    sift = cv2.SIFT_create(nfeatures=600)
+    bf = cv2.BFMatcher(cv2.NORM_L2)
+
+    crops_gray: list[np.ndarray | None] = []
+    crops_rgb: list[np.ndarray | None] = []
+    descs_orig: list[tuple[Any, Any]] = []
+    crops_fliph: list[np.ndarray | None] = []
+    descs_fliph: list[tuple[Any, Any]] = []
+
+    for y0, y1, x0, x1 in boxes:
+        # Recorte interno de 4 px para evitar bordes/marcos de sub-paneles
+        ry0, ry1 = y0 + 4, max(y0 + 5, y1 - 4)
+        rx0, rx1 = x0 + 4, max(x0 + 5, x1 - 4)
+        crop = gray[ry0:ry1, rx0:rx1]
+        if min(crop.shape) < 32:
+            crops_gray.append(None)
+            crops_rgb.append(None)
+            descs_orig.append((None, None))
+            crops_fliph.append(None)
+            descs_fliph.append((None, None))
+            continue
+        crops_gray.append(crop)
+        crops_rgb.append(rgb[ry0:ry1, rx0:rx1] if rgb is not None else None)
+        kp_o, des_o = sift.detectAndCompute(crop, None)
+        descs_orig.append((kp_o, des_o))
+        crop_fh = cv2.flip(crop, 1)
+        crops_fliph.append(crop_fh)
+        kp_fh, des_fh = sift.detectAndCompute(crop_fh, None)
+        descs_fliph.append((kp_fh, des_fh))
+
+    best: SubpanelMatchResult = _EMPTY_SUBPANEL_RESULT
+
+    # 1. Pares de sub-paneles (A, B): pasada directa (A vs B) + pasada espejada (A vs flip_h(B))
+    #    Como flip_h + rot_180° = flip_v, cubre espejo H, espejo V y espejo + cualquier rotación/zoom.
+    for i in range(len(boxes)):
+        crop_a = crops_gray[i]
+        kp_a, des_a = descs_orig[i]
+        if crop_a is None or des_a is None or len(kp_a) < min_inliers:
+            continue
+        for j in range(i + 1, len(boxes)):
+            crop_b = crops_gray[j]
+            kp_b, des_b = descs_orig[j]
+            if crop_b is None:
+                continue
+
+            # Pasada directa: A vs B
+            cand_dir = _evaluate_sift_pair(
+                crop_a,
+                kp_a,
+                des_a,
+                crop_b,
+                kp_b,
+                des_b,
+                bf,
+                flip_mode="none",
+                pair=(i + 1, j + 1),
+                min_inliers=min_inliers,
+                ncc_threshold=ncc_direct_min,
+                min_overlap_frac=min_overlap_frac,
+                is_intra_panel=False,
+                rgb_a=crops_rgb[i],
+                rgb_b=crops_rgb[j],
+            )
+            if cand_dir is not None and (cand_dir.inliers, cand_dir.ncc) > (best.inliers, best.ncc):
+                best = cand_dir
+
+            # Pasada espejada: A vs flip_h(B)
+            crop_bfh = crops_fliph[j]
+            kp_bfh, des_bfh = descs_fliph[j]
+            if crop_bfh is not None:
+                cand_flip = _evaluate_sift_pair(
+                    crop_a,
+                    kp_a,
+                    des_a,
+                    crop_bfh,
+                    kp_bfh,
+                    des_bfh,
+                    bf,
+                    flip_mode="flip_h",
+                    pair=(i + 1, j + 1),
+                    min_inliers=min_inliers,
+                    ncc_threshold=ncc_mirrored_min,
+                    min_overlap_frac=min_overlap_frac,
+                    is_intra_panel=False,
+                    rgb_a=crops_rgb[i],
+                    rgb_b=crops_rgb[j],
+                )
+                if cand_flip is not None and (cand_flip.inliers, cand_flip.ncc) > (best.inliers, best.ncc):
+                    best = cand_flip
+
+    # 2. Copy-move intra-panel espejado sobre paneles grandes (>= 220 px en ambos ejes)
+    if check_intra_mirror and not best.detected:
+        for i in range(len(boxes)):
+            crop_a = crops_gray[i]
+            kp_a, des_a = descs_orig[i]
+            if crop_a is None or min(crop_a.shape) < 220 or des_a is None or len(kp_a) < min_inliers:
+                continue
+            # A vs flip_h(A)
+            crop_afh = crops_fliph[i]
+            kp_afh, des_afh = descs_fliph[i]
+            if crop_afh is not None:
+                cand_ih = _evaluate_sift_pair(
+                    crop_a,
+                    kp_a,
+                    des_a,
+                    crop_afh,
+                    kp_afh,
+                    des_afh,
+                    bf,
+                    flip_mode="flip_h",
+                    pair=(i + 1, i + 1),
+                    min_inliers=min_inliers,
+                    ncc_threshold=ncc_mirrored_min,
+                    min_overlap_frac=min_overlap_frac,
+                    is_intra_panel=True,
+                )
+                if cand_ih is not None and (cand_ih.inliers, cand_ih.ncc) > (best.inliers, best.ncc):
+                    best = cand_ih
+            # A vs flip_v(A)
+            crop_afv = cv2.flip(crop_a, 0)
+            kp_afv, des_afv = sift.detectAndCompute(crop_afv, None)
+            cand_iv = _evaluate_sift_pair(
+                crop_a,
+                kp_a,
+                des_a,
+                crop_afv,
+                kp_afv,
+                des_afv,
+                bf,
+                flip_mode="flip_v",
+                pair=(i + 1, i + 1),
+                min_inliers=min_inliers,
+                ncc_threshold=ncc_mirrored_min,
+                min_overlap_frac=min_overlap_frac,
+                is_intra_panel=True,
+            )
+            if cand_iv is not None and (cand_iv.inliers, cand_iv.ncc) > (best.inliers, best.ncc):
+                best = cand_iv
+
+    return best
+
+
 def detect_subpanel_duplicates_sift(
     gray: np.ndarray,
     boxes: list[tuple[int, int, int, int]],
     *,
-    min_inliers: int = 18,
+    rgb: np.ndarray | None = None,
+    min_inliers: int = 25,
+    ncc_direct_min: float = 0.70,
+    ncc_mirrored_min: float = 0.72,
+    min_overlap_frac: float = 0.15,
+    check_intra_mirror: bool = True,
 ) -> tuple[bool, int, tuple[int, int]]:
-    """IMG-03 determinístico entre sub-paneles segmentados: SIFT + Lowe ratio (0.70) + RANSAC (cv2.setRNGSeed(0)).
-
-    Rescata solapamientos parciales y ligeros cambios de brillo/escala entre paneles de microscopía o blots
-    dentro de figuras compuestas que ORB por desplazamiento rígido no alcanza a alinear.
-    """
-    import cv2
-
-    if len(boxes) < 2:
-        return False, 0, (-1, -1)
-
-    sift = cv2.SIFT_create(nfeatures=500)
-    bf = cv2.BFMatcher(cv2.NORM_L2)
-    descs: list[tuple[Any, Any]] = []
-    for y0, y1, x0, x1 in boxes:
-        # Recorte interno de 4 px para evitar bordes/marcos de sub-paneles
-        crop = gray[y0 + 4 : max(y0 + 5, y1 - 4), x0 + 4 : max(x0 + 5, x1 - 4)]
-        if min(crop.shape) < 32:
-            descs.append((None, None))
-            continue
-        kp, des = sift.detectAndCompute(crop, None)
-        descs.append((kp, des))
-
-    best_inliers = 0
-    best_pair = (-1, -1)
-    for i in range(len(boxes)):
-        kp1, d1 = descs[i]
-        if d1 is None or len(kp1) < min_inliers:
-            continue
-        for j in range(i + 1, len(boxes)):
-            kp2, d2 = descs[j]
-            if d2 is None or len(kp2) < min_inliers:
-                continue
-            raw_m = bf.knnMatch(d1, d2, k=2)
-            good = [
-                m
-                for pair in raw_m
-                if len(pair) == 2
-                for m, n in (pair,)
-                if m.distance < 0.70 * n.distance
-            ]
-            if len(good) < min_inliers:
-                continue
-            pts1 = np.float32([kp1[m.queryIdx].pt for m in good]).reshape(-1, 1, 2)
-            pts2 = np.float32([kp2[m.trainIdx].pt for m in good]).reshape(-1, 1, 2)
-            cv2.setRNGSeed(0)
-            H, mask = cv2.findHomography(pts1, pts2, cv2.RANSAC, 4.0)
-            if H is None or mask is None:
-                continue
-            det = abs(float(np.linalg.det(H[:2, :2])))
-            if not (0.20 < det < 5.0):
-                continue
-            inliers = int(np.sum(mask.ravel() > 0))
-            if inliers > best_inliers:
-                best_inliers = inliers
-                best_pair = (i + 1, j + 1)
-
-    return best_inliers >= min_inliers, best_inliers, best_pair
+    """Wrapper retrocompatible (3-tupla) sobre detect_subpanel_duplicates_sift_detailed."""
+    res = detect_subpanel_duplicates_sift_detailed(
+        gray,
+        boxes,
+        rgb=rgb,
+        min_inliers=min_inliers,
+        ncc_direct_min=ncc_direct_min,
+        ncc_mirrored_min=ncc_mirrored_min,
+        min_overlap_frac=min_overlap_frac,
+        check_intra_mirror=check_intra_mirror,
+    )
+    return res.detected, res.inliers, res.pair
 
 
 def _decode_image_bytes(
@@ -772,18 +1252,65 @@ def run_image_checks(
         if not img02_hit:
             passed.append("IMG-02")
 
-        # IMG-03: Clonado intra-imagen (copy-move, EXPERIMENTAL)
-        # En figuras fotográficas/gel completas usa ORB por desplazamiento coherente; en figuras compuestas
-        # (>=2 sub-paneles fotográficos segmentados) usa SIFT+RANSAC entre sub-paneles (cv2.setRNGSeed(0))
+        # IMG-03: Clonado intra-imagen / duplicación entre sub-paneles con espejo H/V, rotación y zoom (EXPERIMENTAL)
         executed.append("IMG-03")
         img03_hit = False
         for idx, im in enumerate(images):
-            if im.is_photo_or_gel:
+            sub_boxes = segment_photo_subpanels(im.gray)
+            per_image_hit = False
+
+            if len(sub_boxes) >= 2:
+                sp_res = detect_subpanel_duplicates_sift_detailed(
+                    im.gray,
+                    sub_boxes,
+                    rgb=im.rgb,
+                    min_inliers=25,
+                )
+                if sp_res.detected:
+                    img03_hit = True
+                    per_image_hit = True
+                    if sp_res.is_intra_panel:
+                        desc_scope = (
+                            f"Posible clonado espejado intra-panel en sub-panel #{sp_res.pair[0]} "
+                            f"(figura compuesta con {len(sub_boxes)} sub-paneles fotográficos segmentados)"
+                        )
+                        norm_t = f"img03:{im.name}:subpanel_mirror:{sp_res.pair[0]}"
+                    else:
+                        desc_scope = (
+                            f"Posible solapamiento/duplicación entre sub-paneles #{sp_res.pair[0]} y #{sp_res.pair[1]} "
+                            f"(figura compuesta con {len(sub_boxes)} sub-paneles fotográficos segmentados)"
+                        )
+                        norm_t = f"img03:{im.name}:subpanels:{sp_res.pair[0]}_{sp_res.pair[1]}"
+                    findings.append(
+                        make_finding(
+                            rule_id="IMG-03",
+                            family=FamilyCode.IMG.value,
+                            layer="Capa 1",
+                            certainty=Certainty.DET.value,
+                            maturity=Maturity.EXPERIMENTAL.value,
+                            severity=Severity.ADVERTENCIA.value,
+                            pattern_class=PatternClass.COMPATIBLE_CON_MANIPULACION_O_FABRICACION.value,
+                            location=im.name,
+                            evidence=(
+                                f"{desc_scope}: {sp_res.transform_label} "
+                                f"(solapamiento={sp_res.overlap_frac * 100:.1f} %, SIFT+estimateAffinePartial2D seed=0)."
+                            ),
+                            normalized_target=norm_t,
+                            evidence_fingerprint=(
+                                f"sift_subpanel:{sp_res.flip_mode}:{sp_res.rotation_deg:.1f}:"
+                                f"{sp_res.scale:.2f}:{sp_res.inliers}:{sp_res.ncc:.2f}:{sp_res.pair}"
+                            ),
+                            human_review_required=True,
+                        )
+                    )
+
+            if not per_image_hit and im.is_photo_or_gel:
                 has_cm, cm_count, shift_vec = detect_copy_move_intra_image(
                     im.gray, min_matches=cm_min_matches, min_spatial_dist_px=cm_min_dist
                 )
                 if has_cm:
                     img03_hit = True
+                    per_image_hit = True
                     findings.append(
                         make_finding(
                             rule_id="IMG-03",
@@ -803,14 +1330,10 @@ def run_image_checks(
                             human_review_required=True,
                         )
                     )
-            else:
-                sub_boxes = segment_photo_subpanels(im.gray)
-                if len(sub_boxes) < 2:
-                    continue
-                has_sp, sp_inliers, sp_pair = detect_subpanel_duplicates_sift(
-                    im.gray, sub_boxes, min_inliers=18
-                )
-                if has_sp:
+
+            if not per_image_hit and im.is_photo_or_gel:
+                intra_res = detect_intra_panel_mirror_sift(im.gray, min_inliers=25)
+                if intra_res.detected:
                     img03_hit = True
                     findings.append(
                         make_finding(
@@ -823,12 +1346,14 @@ def run_image_checks(
                             pattern_class=PatternClass.COMPATIBLE_CON_MANIPULACION_O_FABRICACION.value,
                             location=im.name,
                             evidence=(
-                                f"Posible solapamiento/duplicación entre sub-paneles #{sp_pair[0]} y #{sp_pair[1]} "
-                                f"(figura compuesta con {len(sub_boxes)} sub-paneles fotográficos segmentados): "
-                                f"{sp_inliers} inliers geométricos SIFT+RANSAC (seed=0)."
+                                f"Posible clonado intra-panel espejado (copy-move): {intra_res.transform_label} "
+                                f"(región={intra_res.overlap_frac * 100:.1f} %, SIFT+estimateAffinePartial2D seed=0)."
                             ),
-                            normalized_target=f"img03:{im.name}:subpanels:{sp_pair[0]}_{sp_pair[1]}",
-                            evidence_fingerprint=f"sift_subpanel:{sp_inliers}:{sp_pair}",
+                            normalized_target=f"img03:{im.name}:intra_mirror",
+                            evidence_fingerprint=(
+                                f"intra_mirror:{intra_res.flip_mode}:{intra_res.rotation_deg:.1f}:"
+                                f"{intra_res.scale:.2f}:{intra_res.inliers}:{intra_res.ncc:.2f}"
+                            ),
                             human_review_required=True,
                         )
                     )
