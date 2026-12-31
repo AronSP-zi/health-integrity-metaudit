@@ -114,9 +114,8 @@ async function ensurePyodideReady() {
     await loadExternalScript(PYODIDE_SCRIPT_URL);
 
     const pyodide = await window.loadPyodide({ indexURL: PYODIDE_INDEX_URL });
-    setStatus("Cargando módulos precompilados (numpy, scipy, pillow, pyyaml, lxml, requests)...", "loading");
+    setStatus("Cargando módulos nativos (numpy, scipy, pillow, pyyaml, lxml, requests)...", "loading");
     await pyodide.loadPackage([
-      "micropip",
       "numpy",
       "scipy",
       "pillow",
@@ -126,17 +125,50 @@ async function ensurePyodideReady() {
       "typing-extensions",
     ]);
 
-    setStatus("Instalando wheels locales PWA-Core (defusedxml, pypdf, python-docx, health_audit)...", "loading");
+    setStatus("Descargando e instalando wheels locales PWA-Core...", "loading");
     const wheelUrls = await resolveWheelUrls();
-    pyodide.globals.set("_WHEEL_URLS", wheelUrls);
+    const wheelBlobs = new Map();
+    for (const wheelUrl of wheelUrls) {
+      const resp = await fetch(wheelUrl, { cache: "no-store" });
+      if (!resp.ok) {
+        throw new Error(`No se pudo descargar ${wheelUrl} (HTTP ${resp.status}).`);
+      }
+      const bytes = new Uint8Array(await resp.arrayBuffer());
+      wheelBlobs.set(wheelUrl, bytes);
+    }
 
-    await pyodide.runPythonAsync(`
-import micropip
-for _wheel_url in _WHEEL_URLS.to_py():
-    await micropip.install(str(_wheel_url), deps=False, keep_going=False)
+    pyodide.globals.set("_WHEEL_BLOBS", wheelBlobs);
+    try {
+      await pyodide.runPythonAsync(`
+import importlib
+import io
+import site
+import sys
+import sysconfig
+import zipfile
+from pathlib import Path
+
+_target_dir = Path(sysconfig.get_path("purelib") or site.getsitepackages()[0])
+_target_dir.mkdir(parents=True, exist_ok=True)
+if str(_target_dir) not in sys.path:
+    sys.path.insert(0, str(_target_dir))
+
+for _wurl, _wbuf in _WHEEL_BLOBS.items():
+    _raw = bytes(_wbuf.to_py())
+    with zipfile.ZipFile(io.BytesIO(_raw), "r") as _zf:
+        for _info in _zf.infolist():
+            _name = _info.filename
+            if _name.startswith("/") or ".." in Path(_name).parts:
+                raise RuntimeError(f"Entrada inválida en wheel {_wurl}: {_name}")
+        _zf.extractall(_target_dir)
+
+importlib.invalidate_caches()
 import health_audit
 from health_audit.pwa_runner import run_pwa_audit_json
 `);
+    } finally {
+      pyodide.globals.delete("_WHEEL_BLOBS");
+    }
 
     pyodideInstance = pyodide;
     setStatus("Motor PWA-Core (WASM) listo — 100 % local", "ready");
@@ -393,8 +425,11 @@ el.copyCitationBtn.addEventListener("click", async () => {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./service-worker.js").catch(() => {
-      // Registro SW opcional en entornos sin HTTPS/localhost
-    });
+    navigator.serviceWorker
+      .register("./service-worker.js")
+      .then((reg) => reg.update())
+      .catch(() => {
+        // Registro SW opcional en entornos sin HTTPS/localhost
+      });
   });
 }

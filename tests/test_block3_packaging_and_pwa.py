@@ -228,10 +228,11 @@ def test_web_pwa_static_assets_csp_and_security() -> None:
     js = (pwa_dir / "app.js").read_text(encoding="utf-8")
     assert "loadPyodide" in js
     assert '"lxml"' in js and '"requests"' in js and '"pyyaml"' in js
+    assert "micropip" not in js
     assert "./wheels/manifest.json" in js
-    assert "for _wheel_url in" in js
-    assert "deps=False, keep_going=False" in js
-    assert "keep_going=True" not in js
+    assert "zipfile.ZipFile" in js
+    assert 'sysconfig.get_path("purelib")' in js
+    assert "importlib.invalidate_caches()" in js
     assert "run_pwa_audit_json" in js
     assert "innerHTML" not in js
     assert "eval(" not in js
@@ -240,7 +241,8 @@ def test_web_pwa_static_assets_csp_and_security() -> None:
 
     sw = (pwa_dir / "service-worker.js").read_text(encoding="utf-8")
     assert "caches.open" in sw and "index.html" in sw
-    assert "v1.0.1" in sw
+    assert "v1.0.2" in sw
+    assert "skipWaiting()" in sw and "clients.claim()" in sw
     assert "/wheels/" in sw
 
 
