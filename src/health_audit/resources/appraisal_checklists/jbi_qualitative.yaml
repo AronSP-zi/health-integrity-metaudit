@@ -1,0 +1,26 @@
+scale_id: jbi_qualitative
+scale_name: "JBI Critical Appraisal Checklist for Qualitative Research"
+applicable_designs: ["Cualitativo"]
+no_automatic_scoring: true
+items:
+  - id: "JBI-QUAL-1"
+    question: "¿Existe congruencia entre la perspectiva filosófica declarada y la metodología de investigación?"
+    verifiability: "JUICIO_HUMANO"
+  - id: "JBI-QUAL-2"
+    question: "¿Se describe claramente el método de recolección de datos (entrevistas, grupos focales)?"
+    verifiability: "OBJETIVO_TEXTUAL"
+    patterns_es: ["entrevista", "grupo focal", "saturación teórica", "análisis temático"]
+    patterns_en: ["interview", "focus group", "data saturation", "thematic analysis"]
+  - id: "JBI-QUAL-3"
+    question: "¿Existe declaración de posicionamiento cultural/teórico o reflexividad del investigador?"
+    verifiability: "OBJETIVO_TEXTUAL"
+    patterns_es: ["reflexividad", "posicionamiento", "triangulación"]
+    patterns_en: ["reflexivity", "positionality", "triangulation"]
+  - id: "JBI-QUAL-4"
+    question: "¿Se presentan las voces de los participantes de manera adecuada?"
+    verifiability: "JUICIO_HUMANO"
+  - id: "JBI-QUAL-5"
+    question: "¿Existe evidencia de aprobación ética por un organismo apropiado?"
+    verifiability: "OBJETIVO_TEXTUAL"
+    patterns_es: ["comité de ética", "consentimiento informado"]
+    patterns_en: ["ethics committee", "institutional review board", "informed consent"]

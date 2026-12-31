@@ -1,0 +1,39 @@
+scale_id: jbi_rct
+scale_name: "JBI Critical Appraisal Checklist for Randomized Controlled Trials"
+applicable_designs: ["ECA"]
+no_automatic_scoring: true
+items:
+  - id: "JBI-RCT-1"
+    question: "¿Se utilizó una verdadera aleatorización para la asignación de los participantes a los grupos de tratamiento?"
+    verifiability: "OBJETIVO_TEXTUAL"
+    patterns_es: ["aleatoriz", "asignación aleatoria", "tabla de números aleatorios", "bloques permutados"]
+    patterns_en: ["randomiz", "randomis", "random allocation", "computer-generated", "permuted block"]
+  - id: "JBI-RCT-2"
+    question: "¿Se ocultó la asignación a los grupos de tratamiento?"
+    verifiability: "OBJETIVO_TEXTUAL"
+    patterns_es: ["ocultamiento de la asignación", "sobres opacos", "asignación centralizada"]
+    patterns_en: ["allocation concealment", "opaque envelopes", "central randomization", "sealed envelopes"]
+  - id: "JBI-RCT-3"
+    question: "¿Fueron similares los grupos de tratamiento al inicio del estudio?"
+    verifiability: "JUICIO_HUMANO"
+  - id: "JBI-RCT-4"
+    question: "¿Se cegó a los participantes respecto a la asignación del tratamiento?"
+    verifiability: "OBJETIVO_TEXTUAL"
+    patterns_es: ["doble ciego", "participantes cegados", "placebo", "enmascaramiento"]
+    patterns_en: ["double-blind", "participants were blinded", "masked", "placebo-controlled"]
+  - id: "JBI-RCT-5"
+    question: "¿Se cegó a los evaluadores de desenlaces respecto a la asignación?"
+    verifiability: "OBJETIVO_TEXTUAL"
+    patterns_es: ["evaluadores cegados", "evaluación ciega", "triple ciego"]
+    patterns_en: ["outcome assessors were blinded", "blinded outcome assessment", "triple-blind"]
+  - id: "JBI-RCT-6"
+    question: "¿Se analizó a los participantes en los grupos a los que fueron aleatorizados (intención de tratar)?"
+    verifiability: "OBJETIVO_TEXTUAL"
+    patterns_es: ["intención de tratar", "análisis por intención"]
+    patterns_en: ["intention-to-treat", "intent-to-treat", "\\bITT\\b"]
+  - id: "JBI-RCT-7"
+    question: "¿El seguimiento fue completo y las pérdidas fueron adecuadamente descritas y analizadas?"
+    verifiability: "JUICIO_HUMANO"
+  - id: "JBI-RCT-8"
+    question: "¿Fue apropiado el análisis estadístico empleado y el diseño del ensayo?"
+    verifiability: "JUICIO_HUMANO"

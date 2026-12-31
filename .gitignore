@@ -1,0 +1,43 @@
+# Entornos virtuales, compilación y cachés
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+web_pwa/wheels/*.whl
+
+# Secretos, credenciales y archivos locales del sistema
+.env
+.env.*
+*.key
+*.pem
+credentials.json
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
+
+# Manuscritos, datos clínicos/de prueba y reportes locales de auditoría
+*.pdf
+*.docx
+*.xlsx
+*.csv
+out/
+reports/
+audit_output/
+pilot_*/
+benchmark_*/
+zombie_context_out/
+
+# Excepciones: conservar fixtures sintéticos propios de la suite de pruebas (sin re-incluir __pycache__/*.pyc)
+!tests/fixtures/**/*.csv
+!tests/fixtures/**/*.pdf
+!tests/fixtures/**/*.docx
+!tests/fixtures/**/*.xlsx

@@ -1,0 +1,26 @@
+scale_id: jbi_case_report
+scale_name: "JBI / CARE Critical Appraisal Checklist for Case Reports"
+applicable_designs: ["Reporte_de_caso"]
+no_automatic_scoring: true
+items:
+  - id: "JBI-CARE-1"
+    question: "¿Se describieron claramente las características demográficas del paciente manteniendo su anonimato?"
+    verifiability: "OBJETIVO_TEXTUAL"
+    patterns_es: ["paciente de", "años de edad", "varón", "mujer", "reporte de caso"]
+    patterns_en: ["year-old", "patient presented", "case report", "demographic"]
+  - id: "JBI-CARE-2"
+    question: "¿Se presentó la historia clínica del paciente como una línea temporal clara?"
+    verifiability: "OBJETIVO_TEXTUAL"
+    patterns_es: ["línea de tiempo", "evolución clínica", "antecedentes", "seguimiento"]
+    patterns_en: ["timeline", "clinical course", "medical history", "follow-up"]
+  - id: "JBI-CARE-3"
+    question: "¿Se describieron claramente las pruebas diagnósticas y las intervenciones terapéuticas?"
+    verifiability: "JUICIO_HUMANO"
+  - id: "JBI-CARE-4"
+    question: "¿Se documentó el consentimiento informado escrito del paciente para la publicación?"
+    verifiability: "OBJETIVO_TEXTUAL"
+    patterns_es: ["consentimiento informado", "autorizó la publicación"]
+    patterns_en: ["written informed consent", "informed consent was obtained"]
+  - id: "JBI-CARE-5"
+    question: "¿Aporta el caso lecciones clínicas útiles o eventos adversos claramente discutidos?"
+    verifiability: "JUICIO_HUMANO"

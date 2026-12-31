@@ -1,0 +1,32 @@
+{
+  "manifest_version": "1.6.0",
+  "catalogs": [
+    {
+      "name": "iclac_snapshot",
+      "file": "iclac_snapshot.json",
+      "version": "13.0-core",
+      "license": "ICLAC Open Attribution Terms",
+      "source_url": "https://iclac.org/databases/cross-contaminations/",
+      "snapshot_date": "2026-12-01",
+      "sha256": "4909b828e324e17c777e6b337c3982cd554dc70bb6d4e2d78f790902eb4b6be2"
+    },
+    {
+      "name": "retraction_watch_snapshot",
+      "file": "retraction_watch_snapshot.json",
+      "version": "2026.12-core",
+      "license": "Crossref Open Retraction Watch Terms",
+      "source_url": "https://gitlab.com/crossref/retraction-watch-data",
+      "snapshot_date": "2026-12-01",
+      "sha256": "e84620ca144958e6b9e6998e3c4bafc7a8a89f3c399ec463cfbdda2f59c83340"
+    },
+    {
+      "name": "tortured_phrases",
+      "file": "tortured_phrases.json",
+      "version": "2026.12-core",
+      "license": "CC-BY 4.0",
+      "source_url": "https://dbrech.irit.fr/pls/apex/f?p=9999:1",
+      "snapshot_date": "2026-12-01",
+      "sha256": "6d64e06da06ef837ba70cea48261102b6cac80887fe4451c6093733829fba8ee"
+    }
+  ]
+}

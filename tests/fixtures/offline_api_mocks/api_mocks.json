@@ -1,0 +1,114 @@
+{
+  "https://pub.orcid.org/v3.0/0009-0004-7046-5564": {
+    "status": 200,
+    "body": {
+      "person": {
+        "name": {
+          "visibility": "public",
+          "given-names": { "value": "Aron Benjamín" },
+          "family-name": { "value": "Salinas Pérez" },
+          "credit-name": { "value": "Aron B. Salinas-Perez" }
+        },
+        "other-names": { "other-name": [{ "content": "A. Salinas" }] }
+      }
+    }
+  },
+  "https://pub.orcid.org/v3.0/0000-0002-1825-0097": {
+    "status": 200,
+    "body": {
+      "person": {
+        "name": {
+          "visibility": "private"
+        }
+      }
+    }
+  },
+  "https://pub.orcid.org/v3.0/0000-0001-5109-3700": {
+    "status": 200,
+    "body": {
+      "person": {
+        "name": {
+          "visibility": "public",
+          "given-names": { "value": "Josiah" },
+          "family-name": { "value": "Carberry" }
+        }
+      }
+    }
+  },
+  "https://api.crossref.org/works/10.1177/1948550616673876": {
+    "status": 200,
+    "body": {
+      "message": {
+        "DOI": "10.1177/1948550616673876",
+        "title": ["The GRIM test: a simple technique detects numerous anomalies in the reporting of results in psychology"],
+        "author": [{ "family": "Brown", "given": "Nicholas J. L." }],
+        "issued": { "date-parts": [[2017]] }
+      }
+    }
+  },
+  "https://api.crossref.org/works/10.1136/bmj.c332": {
+    "status": 200,
+    "body": {
+      "message": {
+        "DOI": "10.1136/bmj.c332",
+        "title": ["CONSORT 2010 statement: updated guidelines for reporting parallel group randomised trials"],
+        "author": [{ "family": "Schulz", "given": "Kenneth F." }],
+        "issued": { "date-parts": [[2010]] }
+      }
+    }
+  },
+  "https://api.crossref.org/works/10.1016/s0140-6736(20)31180-6": {
+    "status": 200,
+    "body": {
+      "message": {
+        "DOI": "10.1016/s0140-6736(20)31180-6",
+        "title": ["Hydroxychloroquine or chloroquine with or without a macrolide for treatment of COVID-19"],
+        "author": [{ "family": "Mehra", "given": "Mandeep R." }],
+        "issued": { "date-parts": [[2020]] }
+      }
+    }
+  },
+  "https://api.crossref.org/works/10.9999/fabricated.2024.00001": {
+    "status": 404,
+    "body": {}
+  },
+  "https://api.openalex.org/works/https://doi.org/10.9999/fabricated.2024.00001": {
+    "status": 404,
+    "body": {}
+  },
+  "https://api.datacite.org/dois/10.9999/fabricated.2024.00001": {
+    "status": 404,
+    "body": {}
+  },
+  "https://api.datacite.org/dois/10.5281/zenodo.9999999": {
+    "status": 200,
+    "body": {
+      "data": {
+        "attributes": {
+          "doi": "10.5281/zenodo.9999999",
+          "titles": [{ "title": "Clinical Trial Dataset" }],
+          "creators": [{ "familyName": "Salinas" }],
+          "publicationYear": 2026
+        }
+      }
+    }
+  },
+  "https://openlibrary.org/isbn/9780140449136.json": {
+    "status": 200,
+    "body": {
+      "title": "The Count of Monte Cristo"
+    }
+  },
+  "https://clinicaltrials.gov/api/v2/studies/NCT05123456": {
+    "status": 200,
+    "body": {
+      "protocolSection": {
+        "outcomesModule": {
+          "primaryOutcomes": [
+            { "measure": "Change in glycemic control HbA1c and PHQ-9 score" }
+          ]
+        }
+      }
+    }
+  }
+}

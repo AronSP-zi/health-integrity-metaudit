@@ -1,0 +1,136 @@
+{
+  "metadata": {
+    "source": "ICLAC Register of Misidentified Cell Lines",
+    "version": "13.0-core",
+    "snapshot_date": "2026-12-01",
+    "license": "ICLAC Open Attribution Terms"
+  },
+  "cell_lines": [
+    {
+      "name": "HEp-2",
+      "aliases": ["HEP-2", "HEp2", "HEP2"],
+      "claimed_origin": "Human larynx carcinoma",
+      "authentic_origin": "HeLa (cervical adenocarcinoma)",
+      "iclac_id": "ICL-0001"
+    },
+    {
+      "name": "INT 407",
+      "aliases": ["Intestine 407", "INT-407", "INT407"],
+      "claimed_origin": "Human embryonic intestine",
+      "authentic_origin": "HeLa (cervical adenocarcinoma)",
+      "iclac_id": "ICL-0002"
+    },
+    {
+      "name": "Chang liver",
+      "aliases": ["Chang Liver", "CCL-13"],
+      "claimed_origin": "Human normal liver",
+      "authentic_origin": "HeLa (cervical adenocarcinoma)",
+      "iclac_id": "ICL-0003"
+    },
+    {
+      "name": "WISH",
+      "aliases": ["WISH cells", "WISH cell line"],
+      "claimed_origin": "Human amnion",
+      "authentic_origin": "HeLa (cervical adenocarcinoma)",
+      "iclac_id": "ICL-0004"
+    },
+    {
+      "name": "KB",
+      "aliases": ["KB cells", "KB cell line", "KB-3-1"],
+      "claimed_origin": "Human oral epidermoid carcinoma",
+      "authentic_origin": "HeLa (cervical adenocarcinoma)",
+      "iclac_id": "ICL-0005"
+    },
+    {
+      "name": "MDA-MB-435",
+      "aliases": ["MDA-MB-435S", "MDA-435"],
+      "claimed_origin": "Human breast ductal carcinoma",
+      "authentic_origin": "M14 (melanoma)",
+      "iclac_id": "ICL-0006"
+    },
+    {
+      "name": "ECV304",
+      "aliases": ["ECV-304"],
+      "claimed_origin": "Human umbilical vein endothelial cells",
+      "authentic_origin": "T24 (bladder carcinoma)",
+      "iclac_id": "ICL-0007"
+    },
+    {
+      "name": "L-02",
+      "aliases": ["LO2", "HL-7702", "HL7702"],
+      "claimed_origin": "Human normal hepatocyte",
+      "authentic_origin": "HeLa (cervical adenocarcinoma)",
+      "iclac_id": "ICL-0008"
+    },
+    {
+      "name": "BGC-823",
+      "aliases": ["BGC823"],
+      "claimed_origin": "Human gastric adenocarcinoma",
+      "authentic_origin": "HeLa (cervical adenocarcinoma)",
+      "iclac_id": "ICL-0009"
+    },
+    {
+      "name": "SGC-7901",
+      "aliases": ["SGC7901"],
+      "claimed_origin": "Human gastric adenocarcinoma",
+      "authentic_origin": "HeLa (cervical adenocarcinoma)",
+      "iclac_id": "ICL-0010"
+    },
+    {
+      "name": "MGC-803",
+      "aliases": ["MGC803"],
+      "claimed_origin": "Human gastric mucinous adenocarcinoma",
+      "authentic_origin": "HeLa hybrid (cervical adenocarcinoma)",
+      "iclac_id": "ICL-0011"
+    },
+    {
+      "name": "SMMC-7721",
+      "aliases": ["SMMC7721"],
+      "claimed_origin": "Human hepatocellular carcinoma",
+      "authentic_origin": "HeLa (cervical adenocarcinoma)",
+      "iclac_id": "ICL-0012"
+    },
+    {
+      "name": "BEL-7402",
+      "aliases": ["BEL7402"],
+      "claimed_origin": "Human hepatocellular carcinoma",
+      "authentic_origin": "HeLa (cervical adenocarcinoma)",
+      "iclac_id": "ICL-0013"
+    },
+    {
+      "name": "QGY-7701",
+      "aliases": ["QGY7701", "QGY-7703"],
+      "claimed_origin": "Human hepatocellular carcinoma",
+      "authentic_origin": "HeLa (cervical adenocarcinoma)",
+      "iclac_id": "ICL-0014"
+    },
+    {
+      "name": "NCI/ADR-RES",
+      "aliases": ["NCI-ADR-RES", "MCF-7/AdrR"],
+      "claimed_origin": "Human breast carcinoma",
+      "authentic_origin": "OVCAR-8 (ovarian adenocarcinoma)",
+      "iclac_id": "ICL-0015"
+    },
+    {
+      "name": "HBL-100",
+      "aliases": ["HBL100"],
+      "claimed_origin": "Human normal breast epithelial (female)",
+      "authentic_origin": "Male-derived SV40-transformed line (Y chromosome present)",
+      "iclac_id": "ICL-0016"
+    },
+    {
+      "name": "U-87MG (ATCC)",
+      "aliases": ["U87MG ATCC", "U-87 MG (ATCC)"],
+      "claimed_origin": "Original Uppsala glioblastoma line",
+      "authentic_origin": "Unknown CNS glioblastoma origin (distinct from original Uppsala U-87MG)",
+      "iclac_id": "ICL-0017"
+    },
+    {
+      "name": "EJ-1",
+      "aliases": ["MGH-U1", "J82-contaminated"],
+      "claimed_origin": "Distinct bladder carcinoma",
+      "authentic_origin": "T24 (bladder carcinoma)",
+      "iclac_id": "ICL-0018"
+    }
+  ]
+}

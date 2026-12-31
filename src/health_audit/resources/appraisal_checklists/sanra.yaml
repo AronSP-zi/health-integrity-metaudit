@@ -1,0 +1,26 @@
+scale_id: sanra
+scale_name: "SANRA (Scale for the Assessment of Narrative Review Articles) — Pre-ficha asistida"
+applicable_designs: ["Revision_narrativa"]
+no_automatic_scoring: true
+items:
+  - id: "SANRA-1"
+    question: "Justificación de la importancia del artículo para el público lector"
+    verifiability: "JUICIO_HUMANO"
+  - id: "SANRA-2"
+    question: "Planteamiento concreto de objetivos o preguntas específicas"
+    verifiability: "OBJETIVO_TEXTUAL"
+    patterns_es: ["el objetivo de esta revisión", "esta revisión narrativa busca", "propósito de este artículo"]
+    patterns_en: ["the aim of this review", "this narrative review aims", "purpose of this review"]
+  - id: "SANRA-3"
+    question: "Descripción de la búsqueda bibliográfica (bases de datos, términos clave y rango temporal)"
+    verifiability: "OBJETIVO_TEXTUAL"
+    patterns_es: ["búsqueda bibliográfica", "PubMed", "términos de búsqueda", "entre 20", "hasta 20"]
+    patterns_en: ["literature search", "PubMed", "search terms", "databases searched", "date range"]
+  - id: "SANRA-4"
+    question: "Respaldo con referencias clave y evaluación crítica de evidencia contradictoria/limitaciones"
+    verifiability: "OBJETIVO_TEXTUAL"
+    patterns_es: ["limitaciones", "evidencia contradictoria", "resultados discordantes"]
+    patterns_en: ["limitations", "contradictory evidence", "conflicting findings"]
+  - id: "SANRA-5"
+    question: "Razonamiento científico y presentación apropiada de datos"
+    verifiability: "JUICIO_HUMANO"

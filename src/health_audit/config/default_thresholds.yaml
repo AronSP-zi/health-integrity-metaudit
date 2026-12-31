@@ -1,0 +1,313 @@
+spec_version: "1.6.0"
+app_version: "1.0.0"
+
+ingest:
+  max_size_mb: 50
+  max_source_mb: 20
+  min_chars_per_page_ocr: 50
+  zip_max_ratio: 100
+  zip_max_uncompressed_mb: 200
+
+network:
+  timeout_seconds: 10
+  max_retries: 2
+  retry_backoff_seconds: [1, 2]
+  max_redirects: 5
+  circuit_breaker_threshold: 3
+  pubmed_max_rps: 3.0
+  scraper_max_rps_per_host: 1.0
+  tier1_allowlist:
+    - "api.crossref.org"
+    - "api.openalex.org"
+    - "api.datacite.org"
+    - "eutils.ncbi.nlm.nih.gov"
+    - "pub.orcid.org"
+    - "clinicaltrials.gov"
+    - "api.osf.io"
+    - "openlibrary.org"
+    - "api.unpaywall.org"
+    - "www.ebi.ac.uk"
+    - "pmc.ncbi.nlm.nih.gov"
+    - "zenodo.org"
+    - "api.figshare.com"
+
+thresholds:
+  ing_11:
+    min_name_similarity: 0.50
+  ref_01:
+    min_title_similarity: 0.75
+    max_year_diff: 1
+    max_typo_edit_distance: 2
+  ref_03:
+    self_citation_rate_max: 0.35
+    min_references_for_self_citation: 10
+  num_01_grim:
+    max_n_2dec: 100
+    max_n_1dec: 10
+    systematic_failure_count: 3
+  num_02_grimmer:
+    max_n: 100
+    min_sd_decimals: 2
+    systematic_failure_count: 3
+  num_03_statcheck:
+    alpha: 0.05
+    p_tolerance_default: 0.005
+  num_05_ci:
+    log_symmetry_rel_tolerance: 0.08
+    linear_symmetry_rel_tolerance: 0.08
+  num_06_carlisle:
+    p_cutoff: 0.001
+    min_baseline_vars: 10
+    min_values_digits: 50
+  tab_01:
+    block_manipulation_min_rows: 3
+  tab_02:
+    min_rows: 3
+    min_cols: 3
+    min_correlation: 0.999
+    max_shift_range_fraction: 0.05
+  tab_04:
+    sentinel_values: [999, -999, 9999, -99, -99.0, 888, -888, 999.0]
+  tab_05:
+    min_float_decimals: 6
+    min_fraction_high_precision: 0.80
+    min_n_gof: 50
+    gof_single_col_p_high: 0.995
+    gof_combined_p_cutoff: 0.001
+    gof_min_extreme_cols: 2
+    derived_column_patterns:
+      - "z_"
+      - "log_"
+      - "ln_"
+      - "norm_"
+      - "std_"
+      - "score"
+      - "index"
+      - "ratio"
+      - "rate"
+      - "pct"
+      - "prop"
+      - "bmi"
+      - "imc"
+      - "egfr"
+      - "tfg"
+      - "homa"
+      - "delta"
+      - "diff"
+      - "mean"
+      - "avg"
+      - "sd"
+      - "se"
+      - "ci"
+      - "pc1"
+      - "pc2"
+      - "pc3"
+      - "age_years"
+      - "time_"
+      - "date"
+      - "lat"
+      - "lon"
+      - "weight_kg"
+      - "height_m"
+      - "hazard"
+      - "odds"
+      - "prob"
+      - "pred"
+      - "resid"
+  clm_02:
+    min_quote_words: 6
+    bm25_top_k: 2
+    bm25_min_lexical_overlap: 0.15
+  img:
+    hash_max_hamming: 4
+    orb_min_ransac_inliers: 20
+    copy_move_min_matches: 12
+    copy_move_min_spatial_dist_px: 24
+    min_dpi: 150
+    min_width_px: 600
+    min_raster_dim_px: 100
+    splice_zscore_threshold: 6.0
+    splice_min_height_fraction: 0.60
+  rep_05:
+    timeout_seconds: 30
+    max_ram_mb: 512
+
+applicability_matrix:
+  ECA:
+    ING-03: OBL
+    ING-04a: OBL
+    ING-04b: OBL
+    ING-05: OBL
+    ING-06: OBL
+    ING-09: OBL
+    ING-11: OBL
+    IMG: OPC
+    BIO: NA
+    NUM: OBL
+    PSI-01: OPC
+    SYN: NA
+    TAB: OBL
+    REF: OBL
+    CLM-04: NA
+    CLM_CORE: OBL
+    RED: OBL
+    SEC: OBL
+    REP-01: NA
+    REP_CODE: OPC
+  Observacional:
+    ING-03: OBL
+    ING-04a: OPC
+    ING-04b: OPC
+    ING-05: OBL
+    ING-06: OBL
+    ING-09: NA
+    ING-11: OBL
+    IMG: OPC
+    BIO: NA
+    NUM: OBL
+    PSI-01: OPC
+    SYN: NA
+    TAB: OBL
+    REF: OBL
+    CLM-04: NA
+    CLM_CORE: OBL
+    RED: OBL
+    SEC: OBL
+    REP-01: NA
+    REP_CODE: OPC
+  Laboratorio:
+    ING-03: OPC
+    ING-04a: NA
+    ING-04b: NA
+    ING-05: OBL
+    ING-06: NA
+    ING-09: OPC
+    ING-11: OBL
+    IMG: OBL
+    BIO: OBL
+    NUM: OBL
+    PSI-01: NA
+    SYN: NA
+    TAB: OBL
+    REF: OBL
+    CLM-04: NA
+    CLM_CORE: OBL
+    RED: OBL
+    SEC: OBL
+    REP-01: NA
+    REP_CODE: OPC
+  RS_Metaanalisis:
+    ING-03: NA
+    ING-04a: OBL
+    ING-04b: OBL
+    ING-05: OBL
+    ING-06: NA
+    ING-09: OBL
+    ING-11: OBL
+    IMG: OPC
+    BIO: NA
+    NUM: OBL
+    PSI-01: NA
+    SYN: OBL
+    TAB: OBL
+    REF: OBL
+    CLM-04: NA
+    CLM_CORE: OBL
+    RED: OBL
+    SEC: OBL
+    REP-01: OBL
+    REP_CODE: OPC
+  Revision_narrativa:
+    ING-03: NA
+    ING-04a: NA
+    ING-04b: NA
+    ING-05: OPC
+    ING-06: NA
+    ING-09: NA
+    ING-11: OBL
+    IMG: OPC
+    BIO: NA
+    NUM: NA
+    PSI-01: NA
+    SYN: NA
+    TAB: OPC
+    REF: OBL
+    CLM-04: OBL
+    CLM_CORE: OBL
+    RED: OBL
+    SEC: OBL
+    REP-01: OPC
+    REP_CODE: NA
+  Cualitativo:
+    ING-03: OBL
+    ING-04a: OPC
+    ING-04b: OPC
+    ING-05: OBL
+    ING-06: OBL
+    ING-09: OBL
+    ING-11: OBL
+    IMG: OPC
+    BIO: NA
+    NUM: NA
+    PSI-01: NA
+    SYN: NA
+    TAB: OPC
+    REF: OBL
+    CLM-04: NA
+    CLM_CORE: OBL
+    RED: OBL
+    SEC: OBL
+    REP-01: NA
+    REP_CODE: OPC
+  Reporte_de_caso:
+    ING-03: OBL
+    ING-04a: NA
+    ING-04b: NA
+    ING-05: OPC
+    ING-06: OBL
+    ING-09: NA
+    ING-11: OBL
+    IMG: OPC
+    BIO: NA
+    NUM: OPC
+    PSI-01: NA
+    SYN: NA
+    TAB: OPC
+    REF: OBL
+    CLM-04: NA
+    CLM_CORE: OBL
+    RED: OBL
+    SEC: OBL
+    REP-01: NA
+    REP_CODE: NA
+  Guia_clinica_consenso:
+    ING-03: NA
+    ING-04a: NA
+    ING-04b: NA
+    ING-05: OPC
+    ING-06: NA
+    ING-09: NA
+    ING-11: OBL
+    IMG: OPC
+    BIO: NA
+    NUM: NA
+    PSI-01: NA
+    SYN: NA
+    TAB: OPC
+    REF: OBL
+    CLM-04: NA
+    CLM_CORE: OBL
+    RED: OBL
+    SEC: OBL
+    REP-01: OPC
+    REP_CODE: NA
+
+appraisal_routing:
+  ECA: ["jbi_rct.yaml", "rob2.yaml"]
+  Observacional: ["jbi_observational.yaml", "nos.yaml"]
+  RS_Metaanalisis: ["jbi_sr.yaml", "amstar2.yaml"]
+  Revision_narrativa: ["sanra.yaml"]
+  Cualitativo: ["jbi_qualitative.yaml"]
+  Reporte_de_caso: ["jbi_case_report.yaml"]
+  Guia_clinica_consenso: ["agree2.yaml"]
+  Laboratorio: []

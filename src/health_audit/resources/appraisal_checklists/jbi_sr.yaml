@@ -1,0 +1,31 @@
+scale_id: jbi_sr
+scale_name: "JBI Critical Appraisal Checklist for Systematic Reviews and Research Syntheses"
+applicable_designs: ["RS_Metaanalisis"]
+no_automatic_scoring: true
+items:
+  - id: "JBI-SR-1"
+    question: "¿Está clara y explícitamente planteada la pregunta de revisión (PICO/PCC)?"
+    verifiability: "OBJETIVO_TEXTUAL"
+    patterns_es: ["PICO", "pregunta de revisión", "objetivo de esta revisión"]
+    patterns_en: ["PICO", "review question", "objective of this systematic review"]
+  - id: "JBI-SR-2"
+    question: "¿Fueron apropiados los criterios de inclusión para la pregunta de revisión?"
+    verifiability: "JUICIO_HUMANO"
+  - id: "JBI-SR-3"
+    question: "¿Fue adecuada la estrategia de búsqueda y las bases de datos consultadas?"
+    verifiability: "OBJETIVO_TEXTUAL"
+    patterns_es: ["PubMed", "MEDLINE", "Embase", "Cochrane", "estrategia de búsqueda"]
+    patterns_en: ["PubMed", "MEDLINE", "Embase", "Cochrane", "search strategy"]
+  - id: "JBI-SR-4"
+    question: "¿La evaluación crítica fue realizada por dos o más revisores de forma independiente?"
+    verifiability: "OBJETIVO_TEXTUAL"
+    patterns_es: ["dos revisores independientes", "evaluaron de forma independiente", "revisión por pares ciega"]
+    patterns_en: ["two independent reviewers", "independently assessed", "duplicate screening"]
+  - id: "JBI-SR-5"
+    question: "¿Se evaluó la probabilidad de sesgo de publicación?"
+    verifiability: "OBJETIVO_TEXTUAL"
+    patterns_es: ["sesgo de publicación", "gráfico de embudo", "Egger"]
+    patterns_en: ["publication bias", "funnel plot", "Egger"]
+  - id: "JBI-SR-6"
+    question: "¿Fueron apropiados los métodos empleados para combinar los estudios?"
+    verifiability: "JUICIO_HUMANO"

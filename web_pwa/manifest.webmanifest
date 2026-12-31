@@ -1,0 +1,21 @@
+{
+  "name": "Health Integrity Metaudit — PWA-Core",
+  "short_name": "HealthAudit",
+  "description": "Filtro determinístico 100 % local en navegador (Pyodide/WASM, zero-upload) para integridad científica en salud.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f4f7fb",
+  "theme_color": "#0f172a",
+  "lang": "es",
+  "categories": ["education", "medical", "utilities"],
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,75 @@
+[build-system]
+requires = ["setuptools>=69.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "health-integrity-metaudit"
+version = "1.0.0"
+description = "Filtro automatizado, determinístico y reproducible de integridad científica y reproducibilidad pre-revisión por pares en ciencias de la salud."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+authors = [
+  { name = "Aron Benjamín Salinas Pérez" }
+]
+keywords = [
+  "research-integrity",
+  "meta-research",
+  "reproducibility",
+  "health-sciences",
+  "grim",
+  "grimmer",
+  "statcheck",
+  "orcid",
+  "retraction-watch",
+]
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "Intended Audience :: Science/Research",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Scientific/Engineering :: Medical Science Apps.",
+]
+dependencies = [
+  "defusedxml>=0.7.1",
+  "numpy>=1.26.0",
+  "Pillow>=10.2.0",
+  "pypdf>=4.0.0",
+  "python-docx>=1.1.0",
+  "PyYAML>=6.0.1",
+  "requests>=2.31.0",
+  "scipy>=1.12.0",
+]
+
+[project.optional-dependencies]
+desktop = [
+  "PyMuPDF>=1.24.0",
+  "opencv-python-headless>=4.9.0",
+]
+dev = [
+  "pytest>=8.0.0",
+  "PyMuPDF>=1.24.0",
+  "opencv-python-headless>=4.9.0",
+]
+
+[project.scripts]
+health-audit = "health_audit.cli:main"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+health_audit = [
+  "config/*.yaml",
+  "resources/*.json",
+  "resources/appraisal_checklists/*.yaml",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"

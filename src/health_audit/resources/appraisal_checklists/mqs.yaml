@@ -1,0 +1,21 @@
+scale_id: mqs
+scale_name: "Methodological Quality Scale (MQS) — Pre-ficha asistida"
+applicable_designs: ["ECA", "Observacional"]
+no_automatic_scoring: true
+items:
+  - id: "MQS-1"
+    question: "Diseño del estudio y especificación clara de grupos/intervenciones"
+    verifiability: "OBJETIVO_TEXTUAL"
+    patterns_es: ["grupo intervención", "grupo control", "cohorte"]
+    patterns_en: ["intervention group", "control group", "cohort"]
+  - id: "MQS-2"
+    question: "Justificación del tamaño muestral y cálculo de potencia a priori"
+    verifiability: "OBJETIVO_TEXTUAL"
+    patterns_es: ["potencia", "tamaño muestral", "poder estadístico"]
+    patterns_en: ["power calculation", "sample size calculation", "statistical power"]
+  - id: "MQS-3"
+    question: "Validez de instrumentos de medición y control de sesgos"
+    verifiability: "JUICIO_HUMANO"
+  - id: "MQS-4"
+    question: "Adecuación de pruebas estadísticas y reporte de tasas de abandono"
+    verifiability: "JUICIO_HUMANO"

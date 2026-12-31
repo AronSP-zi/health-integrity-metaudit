@@ -1,0 +1,26 @@
+scale_id: jbi_observational
+scale_name: "JBI Critical Appraisal Checklist for Analytical Observational Studies"
+applicable_designs: ["Observacional"]
+no_automatic_scoring: true
+items:
+  - id: "JBI-OBS-1"
+    question: "¿Se definieron claramente los criterios de inclusión en la muestra?"
+    verifiability: "OBJETIVO_TEXTUAL"
+    patterns_es: ["criterios de inclusión", "criterios de elegibilidad"]
+    patterns_en: ["inclusion criteria", "eligibility criteria"]
+  - id: "JBI-OBS-2"
+    question: "¿Se describieron en detalle los sujetos y el entorno del estudio?"
+    verifiability: "OBJETIVO_TEXTUAL"
+    patterns_es: ["entorno", "hospital", "cohorte", "población de estudio"]
+    patterns_en: ["study setting", "cohort", "study population", "participants were recruited"]
+  - id: "JBI-OBS-3"
+    question: "¿Se midió la exposición de manera válida y confiable?"
+    verifiability: "JUICIO_HUMANO"
+  - id: "JBI-OBS-4"
+    question: "¿Se identificaron factores de confusión y se declararon estrategias para controlarlos?"
+    verifiability: "OBJETIVO_TEXTUAL"
+    patterns_es: ["confusor", "variables de confusión", "ajustado por", "regresión multivariable"]
+    patterns_en: ["confound", "adjusted for", "multivariable regression", "propensity score"]
+  - id: "JBI-OBS-5"
+    question: "¿Los desenlaces se midieron de manera válida y el análisis estadístico fue apropiado?"
+    verifiability: "JUICIO_HUMANO"

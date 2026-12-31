@@ -1,0 +1,22 @@
+{
+  "title": "Health Integrity Metaudit",
+  "upload_type": "software",
+  "version": "1.0.0",
+  "description": "Filtro automatizado, gratuito, determinístico y reproducible de integridad científica y reproducibilidad pre-revisión por pares para manuscritos en ciencias de la salud.",
+  "creators": [
+    {
+      "name": "Salinas Pérez, Aron Benjamín",
+      "orcid": "0009-0004-7046-5564"
+    }
+  ],
+  "license": "MIT",
+  "access_right": "open",
+  "keywords": [
+    "research integrity",
+    "meta-research",
+    "reproducibility",
+    "health sciences",
+    "pre-peer-review"
+  ],
+  "language": "spa"
+}

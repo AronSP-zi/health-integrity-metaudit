@@ -1,0 +1,73 @@
+# Health Integrity Metaudit (`v1.0.0`)
+
+Filtro automatizado, gratuito, determinístico y reproducible de integridad científica y reproducibilidad pre-revisión por pares (*pre-peer-review desk-check*) para manuscritos en ciencias de la salud, basado en [specs/00_MASTER_SPEC.md](specs/00_MASTER_SPEC.md) (`v1.6.0`).
+
+> **Aviso legal:** Esta herramienta se distribuye *"tal cual"* (*AS IS*) bajo licenciamiento dual (`MIT` para código y pruebas; `CC-BY 4.0` para especificaciones, catálogos y documentación). No sustituye el criterio humano ni constituye una acusación legal de mala conducta científica. Ver [DISCLAIMER.md](DISCLAIMER.md).
+
+## Dos perfiles de distribución gratuita ($0)
+
+| Perfil | Entorno | Capacidades | Reglas exclusivas / notas |
+| :--- | :--- | :--- | :--- |
+| **`Desktop-Full`** | Ejecutables nativos PyInstaller (Windows, macOS, Linux) o CLI Python local | Suite completa de 9 familias + `SEC-01..05` + `META-01..05`, `PyMuPDF`, OpenCV ORB/RANSAC (`seed=0`), scraping OA ético (`--verify-citations-fulltext`) y sandbox opt-in (`--run-sandbox`) | Descarga desde GitHub Releases con verificación `SHA256SUMS.txt` |
+| **`PWA-Core`** | Navegador móvil o escritorio (`web_pwa/` en GitHub Pages) vía Pyodide/WASM | 100 % local en navegador (**zero-upload**, sin servidor), parser puro Python (`pypdf`), `GRIM`/`GRIMMER`/`statcheck`, tablas, referencias offline, `IMG-01/04/05/06`, `BIO`, `RED`, `REP-01..04`, previsualización en `<iframe sandbox="">` y copia en 1 clic de la cita para *Métodos* | Marca explícitamente en `rules_not_verified` las reglas no soportadas en navegador (`IMG-02/03/07`, `--verify-citations-fulltext`, `REP-05`) indicando usar `Desktop-Full` |
+
+## Instalación (`Desktop-Full`)
+
+```bash
+# Instalación completa de escritorio + desarrollo
+pip install -e ".[desktop,dev]"
+
+# Verificar versión
+health-audit --version
+```
+
+## Uso rápido (CLI)
+
+```bash
+# Modo offline (por defecto, cero conexiones salientes)
+health-audit run --input manuscrito.pdf --out audit_output/
+
+# Modo online (API allowlist Nivel 1: Crossref, OpenAlex, DataCite, ORCID, OpenLibrary)
+health-audit run --input carpeta_envio/ --out audit_output/ --online
+
+# Verificación ética cita–fuente OA en texto completo HTML/XML/PDF (requiere --online)
+health-audit run --input carpeta_envio/ --out audit_output/ --online --verify-citations-fulltext
+
+# Activar reglas heurísticas opcionales (META-02) o ejecución sandbox aislada (REP-05)
+health-audit run --input carpeta_envio/ --out audit_output/ --enable-heuristics --run-sandbox
+
+# Comparación entre reenvíos v1 -> v2 (META-05)
+health-audit run --input envio_v2/ --out audit_output/ --previous-manifest audit_output/<run_id_v1>/audit_manifest.json
+
+# Borrador de correo al autor (siempre --dry-run por defecto)
+health-audit mail --manifest audit_output/<run_id>/audit_manifest.json --out audit_output/<run_id>/
+```
+
+### Códigos de salida
+- `0`: `LIMPIO_O_MENOR`
+- `2`: `REVISION_METODOLOGICA_REQUERIDA`
+- `3`: `ALTA_PRIORIDAD_INVESTIGACION_INTEGRIDAD`
+- `1`: Error técnico de ejecución o bloqueo de seguridad (`SEC-04`)
+
+## Cobertura funcional (`v1.0.0`)
+- **Núcleo determinístico y trazabilidad (`META-01..05`):** `run_id` y `finding_id` canónicos, verificación `META-04` (SHA-256 pre/post inmutable), `resubmission_diff.json` (`META-05`), invariante estricta de conjuntos disjuntos de reglas, `audit_manifest.json` y `reporte_autor.html` autocontenido con escape anti-XSS y CSP `default-src 'none'`.
+- **Ingesta endurecida y ciberseguridad (`SEC-01..05`):** Adaptador PDF (`PyMuPDF` + fallback puro Python `pypdf`), DOCX con `defusedxml`, soporte español/inglés, normalización decimal `,`/`.`, detección de PDFs escaneados, anti-XXE, anti-*zip bomb*, anti-*path traversal*, detección de `/JavaScript`/`/OpenAction` malicioso/`vbaProject.bin`, anti-*CSV formula injection*, egreso Nivel 1/Nivel 2 con anti-SSRF por salto de redirección (`ipaddress.is_global`) y limpieza garantizada de temporales `0700`.
+- **Gobernanza e identidad (`ING-01..11`):** Clasificación de 8 diseños (incl. `Reporte_de_caso` y `Guia_clinica_consenso`), auditoría ciega (`ING-02`) con carril aislado para `ING-11` (ORCID ISO 7064 Mod 11-2) y `REF-03`, suplementos ausentes (`ING-05`), PII clínica incluyendo RUT chileno Módulo 11 (`ING-06`) y cronología (`ING-10`).
+- **Pre-ficha asistida (`appraisal.py`):** Carga diferida de 11 plantillas YAML (`JBI` ×5, `RoB 2`, `AMSTAR-2`, `NOS`, `SANRA`, `MQS`, `AGREE II`) sin puntajes automáticos.
+- **Forense visual y laboratorio (`IMG-01..07`, `BIO-01..02`):** `dHash`/`pHash`, OpenCV ORB+RANSAC (`cv2.setRNGSeed(0)`), *copy-move* intra-imagen, empalmes de Western blot/geles, DPI/resolución, coherencia de `N` en pies, EXIF/XMP (`defusedxml`), registro `ICLAC` y secuencias/cebadores IUPAC.
+- **Estadística y tablas (`NUM-01..08`, `PSI-01`, `SYN-01..02`, `TAB-01..05`):** GRIM, GRIMMER, `statcheck` (`t`, `F`, `chi2`, `r`, `z`), cuadratura `n/N`, coherencia y simetría logarítmica de IC 95 %, Carlisle/últimos dígitos, potencia, efecto, confiabilidad muestral, heterogeneidad, duplicación exacta/difusa, microdatos vs. tablas, centinelas y simulación encubierta (`TAB-05a/b/c`).
+- **Referencias, afirmaciones, redacción y reproducibilidad (`REF-01..03`, `CLM-01..06`, `RED-01..04`, `REP-01..05`):** Cascada DOI/ISBN con política anti-sesgo para literatura gris, Retraction Watch contextualizado, scraping OA ético (`robots.txt`, *rate-limit*, sin evadir paywalls) con BM25 y contraste lado a lado, detección *in silico* vs. experimental, *tortured phrases*, restos de IA, guías EQUATOR, sintaxis booleana PRISMA-S, paquete FAIR, análisis estático de scripts y sandbox aislado opt-in (`--run-sandbox`).
+
+## CI/CD y empaquetado (`.github/workflows/`)
+- **`ci.yml`:** Ejecuta `pytest -v`, benchmark *Gold Standard* y `pip-audit` en Python 3.11 y 3.12.
+- **`release.yml`:** Compila ejecutables autocontenidos con PyInstaller para Linux, macOS y Windows (empaquetando `config/` y `resources/` con `--add-data`), ejecuta un *smoke test* real del binario compilado y genera `SHA256SUMS.txt` en GitHub Releases.
+- **`pages.yml`:** Construye el wheel puro Python dentro de `web_pwa/wheels/` y despliega `web_pwa/` en GitHub Pages ($0).
+
+## Pruebas
+
+```bash
+pytest -v
+```
+
+## Citación
+> Salinas Pérez, A. B. (2026). *Health Integrity Metaudit* (v1.0.0). ORCID: `0009-0004-7046-5564`. Ver [CITATION.cff](CITATION.cff).

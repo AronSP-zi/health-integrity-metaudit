@@ -1,0 +1,31 @@
+scale_id: amstar2
+scale_name: "AMSTAR-2 (A MeaSurement Tool to Assess systematic Reviews) — Pre-ficha asistida"
+applicable_designs: ["RS_Metaanalisis"]
+no_automatic_scoring: true
+items:
+  - id: "AMSTAR2-2"
+    question: "Ítem 2 (Crítico): ¿Existió protocolo explícito registrado previamente (PROSPERO/OSF)?"
+    verifiability: "OBJETIVO_TEXTUAL"
+    patterns_es: ["PROSPERO", "CRD420", "protocolo registrado", "OSF"]
+    patterns_en: ["PROSPERO", "CRD420", "registered protocol", "OSF"]
+  - id: "AMSTAR2-4"
+    question: "Ítem 4 (Crítico): ¿Se empleó una estrategia de búsqueda bibliográfica exhaustiva?"
+    verifiability: "OBJETIVO_TEXTUAL"
+    patterns_es: ["estrategia de búsqueda", "PubMed", "MEDLINE", "Embase", "Scopus"]
+    patterns_en: ["search strategy", "PubMed", "MEDLINE", "Embase", "Scopus"]
+  - id: "AMSTAR2-5"
+    question: "Ítem 5: ¿Se realizó la selección de estudios por duplicado?"
+    verifiability: "OBJETIVO_TEXTUAL"
+    patterns_es: ["dos revisores", "por duplicado", "de forma independiente"]
+    patterns_en: ["two reviewers", "in duplicate", "independently screened"]
+  - id: "AMSTAR2-9"
+    question: "Ítem 9 (Crítico): ¿Se evaluó satisfactoriamente el riesgo de sesgo de los estudios incluidos?"
+    verifiability: "JUICIO_HUMANO"
+  - id: "AMSTAR2-11"
+    question: "Ítem 11 (Crítico): ¿Fueron apropiados los métodos estadísticos del metaanálisis?"
+    verifiability: "JUICIO_HUMANO"
+  - id: "AMSTAR2-15"
+    question: "Ítem 15 (Crítico): ¿Se investigó adecuadamente el sesgo de publicación?"
+    verifiability: "OBJETIVO_TEXTUAL"
+    patterns_es: ["sesgo de publicación", "funnel plot", "prueba de Egger"]
+    patterns_en: ["publication bias", "funnel plot", "Egger's test"]

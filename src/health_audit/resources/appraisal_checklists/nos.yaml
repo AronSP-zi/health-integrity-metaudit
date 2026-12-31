@@ -1,0 +1,21 @@
+scale_id: nos
+scale_name: "Newcastle-Ottawa Scale (NOS) — Pre-ficha asistida"
+applicable_designs: ["Observacional"]
+no_automatic_scoring: true
+items:
+  - id: "NOS-S1"
+    question: "Selección: Representatividad de la cohorte expuesta / definición de casos"
+    verifiability: "JUICIO_HUMANO"
+  - id: "NOS-S2"
+    question: "Selección: Determinación de la exposición o registro clínico"
+    verifiability: "OBJETIVO_TEXTUAL"
+    patterns_es: ["registro clínico", "historia clínica", "entrevista estructurada", "exposición"]
+    patterns_en: ["medical record", "structured interview", "ascertainment of exposure", "electronic health record"]
+  - id: "NOS-C1"
+    question: "Comparabilidad: Control de factores de confusión principales y adicionales"
+    verifiability: "OBJETIVO_TEXTUAL"
+    patterns_es: ["ajustado por edad", "emparejado", "confusores", "regresión"]
+    patterns_en: ["adjusted for age", "matched", "confounders", "multivariate"]
+  - id: "NOS-O1"
+    question: "Desenlace: Adecuación de la evaluación y duración del seguimiento"
+    verifiability: "JUICIO_HUMANO"

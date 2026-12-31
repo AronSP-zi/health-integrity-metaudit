@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="description" content="Health Integrity Metaudit PWA-Core — Filtro determinístico 100 % local en navegador (Pyodide/WASM, zero-upload) para integridad científica en salud.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; connect-src 'self' https://cdn.jsdelivr.net https://pypi.org https://files.pythonhosted.org; worker-src 'self' blob:; style-src 'self'; img-src 'self' data:; frame-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none';">
+  <title>Health Integrity Metaudit v1.0.0 — PWA-Core (Zero-Upload)</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="icon.svg">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <img src="icon.svg" alt="Health Integrity Metaudit" class="brand-icon" width="40" height="40">
+        <div>
+          <h1>Health Integrity Metaudit <span class="ver-pill">v1.0.0</span></h1>
+          <p class="subtitle">Perfil <strong>PWA-Core</strong> · Ejecución 100 % local en navegador (Pyodide/WASM) · <strong>Zero-Upload</strong></p>
+        </div>
+      </div>
+      <div class="status-group">
+        <span id="engine-status" class="status-pill status-idle" role="status" aria-live="polite">Motor WASM listo bajo demanda</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="card privacy-banner" aria-label="Privacidad y alcance PWA-Core">
+      <h2>Privacidad garantizada y alcance del perfil PWA-Core</h2>
+      <p>
+        Tus manuscritos y bases de datos <strong>nunca salen de tu dispositivo</strong>: todo el análisis se ejecuta localmente en la memoria de tu navegador con Python/WASM (<code>pypdf</code> puro Python, sin servidor ni telemetría).
+      </p>
+      <p class="scope-note">
+        <strong>Reglas reservadas al ejecutable Desktop-Full:</strong>
+        <code>IMG-02</code>, <code>IMG-03</code>, <code>IMG-07</code> (OpenCV), <code>--verify-citations-fulltext</code> (<code>CLM-02a/b</code>, scraping OA bloqueado por CORS) y <code>REP-05</code> (sandbox de scripts). Estas reglas quedarán registradas explícitamente en <code>rules_not_verified</code>.
+      </p>
+    </section>
+
+    <section class="card upload-card">
+      <h2>1. Seleccionar manuscrito y archivos suplementarios</h2>
+      <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Seleccionar o arrastrar archivos locales">
+        <p class="dropzone-title">Arrastra archivos aquí o pulsa para seleccionarlos</p>
+        <p class="dropzone-hint">Soporta PDF, DOCX, TXT, MD, CSV, TSV, PNG/JPG y scripts (.py/.R) — hasta 50 MB locales</p>
+        <input id="file-input" type="file" multiple accept=".pdf,.docx,.txt,.md,.csv,.tsv,.png,.jpg,.jpeg,.tif,.tiff,.py,.r,.R">
+      </div>
+      <ul id="file-list" class="file-list" aria-live="polite"></ul>
+
+      <div class="controls-grid">
+        <label class="field">
+          <span>Idioma del manuscrito</span>
+          <select id="opt-lang">
+            <option value="auto" selected>Automático (ES / EN)</option>
+            <option value="es">Español (es)</option>
+            <option value="en">Inglés (en)</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span>Pre-ficha de evaluación crítica</span>
+          <select id="opt-appraisal">
+            <option value="auto" selected>Automática según diseño (ING-01)</option>
+            <option value="jbi">JBI</option>
+            <option value="rob2">RoB 2</option>
+            <option value="amstar2">AMSTAR-2</option>
+            <option value="nos">Newcastle-Ottawa (NOS)</option>
+            <option value="sanra">SANRA</option>
+            <option value="mqs">MQS</option>
+            <option value="care">CARE / JBI Caso</option>
+            <option value="agree2">AGREE II</option>
+            <option value="none">Ninguna (none)</option>
+          </select>
+        </label>
+
+        <label class="field checkbox-field">
+          <input id="opt-heuristics" type="checkbox">
+          <span>Activar reglas heurísticas opcionales (<code>META-02</code>, requieren revisión humana)</span>
+        </label>
+      </div>
+
+      <div class="action-row">
+        <button id="run-btn" type="button" class="btn btn-primary" disabled>Ejecutar auditoría local (zero-upload)</button>
+        <button id="clear-btn" type="button" class="btn btn-secondary" disabled>Limpiar selección</button>
+      </div>
+
+      <div id="error-box" class="alert alert-error hidden" role="alert"></div>
+    </section>
+
+    <section id="results-section" class="hidden" aria-label="Resultados de la auditoría">
+      <section class="card summary-card">
+        <div class="summary-header">
+          <div>
+            <h2>2. Resultado del Triage Editorial</h2>
+            <p class="muted">
+              Run ID: <code id="res-run-id">—</code> ·
+              Diseño (<code>ING-01</code>): <code id="res-design">—</code> ·
+              Idioma: <code id="res-lang">—</code> ·
+              Código salida: <code id="res-exit">—</code>
+            </p>
+          </div>
+          <div id="res-triage-badge" class="triage-badge">—</div>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi kpi-crit">
+            <span class="kpi-label">CRÍTICO</span>
+            <strong id="kpi-crit">0</strong>
+          </div>
+          <div class="kpi kpi-warn">
+            <span class="kpi-label">ADVERTENCIA</span>
+            <strong id="kpi-warn">0</strong>
+          </div>
+          <div class="kpi kpi-info">
+            <span class="kpi-label">INFORMATIVO</span>
+            <strong id="kpi-info">0</strong>
+          </div>
+          <div class="kpi kpi-nv">
+            <span class="kpi-label">NO VERIFICADAS</span>
+            <strong id="kpi-nv">0</strong>
+          </div>
+        </div>
+
+        <div class="action-row downloads-row">
+          <button id="dl-html-btn" type="button" class="btn btn-primary">Descargar reporte_autor.html</button>
+          <button id="dl-json-btn" type="button" class="btn btn-secondary">Descargar audit_manifest.json</button>
+          <button id="dl-mail-btn" type="button" class="btn btn-secondary">Descargar email_draft.txt</button>
+          <button id="copy-citation-btn" type="button" class="btn btn-accent">Copiar cita para Métodos</button>
+        </div>
+
+        <div class="citation-panel">
+          <label for="citation-text"><strong>Párrafo listo para Métodos / Agradecimientos:</strong></label>
+          <textarea id="citation-text" rows="3" readonly></textarea>
+          <span id="copy-feedback" class="copy-feedback" aria-live="polite"></span>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>3. Hallazgos detectados</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Regla</th>
+                <th>Severidad / Patrón</th>
+                <th>Certeza / Madurez</th>
+                <th>Ubicación</th>
+                <th>Evidencia verificable</th>
+              </tr>
+            </thead>
+            <tbody id="findings-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>4. Reglas no verificadas en navegador (<code>rules_not_verified</code> — META-03)</h2>
+        <p class="muted">
+          Las reglas marcadas con <code>PWA_CORE_NO_SOPORTADO_USAR_DESKTOP</code> requieren el ejecutable de escritorio (<strong>Desktop-Full</strong>) para Windows, macOS o Linux.
+        </p>
+        <ul id="not-verified-list" class="nv-list"></ul>
+      </section>
+
+      <section class="card">
+        <h2>5. Previsualización aislada de <code>reporte_autor.html</code></h2>
+        <p class="muted">Renderizado en un <code>&lt;iframe sandbox=""&gt;</code> sin ejecución de scripts ni acceso al DOM principal (SEC-05).</p>
+        <iframe id="report-frame" class="report-frame" sandbox="" title="Previsualización segura de reporte_autor.html"></iframe>
+      </section>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <p>
+        <strong>Exención AS IS:</strong> Herramienta técnica de apoyo entregada "tal cual" sin garantías; no constituye acusación legal ni sustituye el juicio experto humano.
+      </p>
+      <p class="muted">
+        Autor: Aron Benjamín Salinas Pérez · ORCID: <code>0009-0004-7046-5564</code> · Licencia dual: Código MIT / Documentación y catálogos CC-BY 4.0 · Distribución estática $0.
+      </p>
+    </div>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

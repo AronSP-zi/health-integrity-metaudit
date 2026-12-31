@@ -1,0 +1,31 @@
+scale_id: agree2
+scale_name: "AGREE II (Appraisal of Guidelines for Research & Evaluation) — Pre-ficha asistida"
+applicable_designs: ["Guia_clinica_consenso"]
+no_automatic_scoring: true
+items:
+  - id: "AGREE2-D1"
+    question: "Dominio 1 (Alcance y objetivo): ¿Se describen específicamente los objetivos generales y la población diana de la guía?"
+    verifiability: "OBJETIVO_TEXTUAL"
+    patterns_es: ["objetivo de esta guía", "población diana", "alcance", "consenso"]
+    patterns_en: ["guideline", "consensus", "target population", "scope", "recommendations"]
+  - id: "AGREE2-D2"
+    question: "Dominio 2 (Participación de los implicados): ¿Incluye el panel multidisciplinario y la perspectiva de pacientes?"
+    verifiability: "OBJETIVO_TEXTUAL"
+    patterns_es: ["panel multidisciplinario", "representantes de pacientes", "grupo elaborador"]
+    patterns_en: ["multidisciplinary", "patient advocates", "consensus panel", "faculty"]
+  - id: "AGREE2-D3"
+    question: "Dominio 3 (Rigor en la elaboración): ¿Se emplean niveles de evidencia y grados de recomendación explícitos (GRADE / LoE / GoR)?"
+    verifiability: "OBJETIVO_TEXTUAL"
+    patterns_es: ["niveles de evidencia", "grados de recomendación", "GRADE", "búsqueda sistemática"]
+    patterns_en: ["levels of evidence", "grades of recommendation", "LoE", "GoR", "GRADE", "literature search"]
+  - id: "AGREE2-D4"
+    question: "Dominio 4 (Claridad de presentación): ¿Son las recomendaciones específicas y sin ambigüedades?"
+    verifiability: "JUICIO_HUMANO"
+  - id: "AGREE2-D5"
+    question: "Dominio 5 (Aplicabilidad): ¿Se discuten barreras, facilitadores e implicancias de recursos?"
+    verifiability: "JUICIO_HUMANO"
+  - id: "AGREE2-D6"
+    question: "Dominio 6 (Independencia editorial): ¿Se declaran financiamiento y conflictos de interés de los panelistas?"
+    verifiability: "OBJETIVO_TEXTUAL"
+    patterns_es: ["financiamiento", "conflicto de interés", "declaración de intereses"]
+    patterns_en: ["funding", "disclosure", "conflict of interest", "competing interest"]

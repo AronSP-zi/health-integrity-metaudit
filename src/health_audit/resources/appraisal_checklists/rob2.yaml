@@ -1,0 +1,24 @@
+scale_id: rob2
+scale_name: "Cochrane Risk of Bias 2 (RoB 2) — Pre-ficha asistida"
+applicable_designs: ["ECA"]
+no_automatic_scoring: true
+items:
+  - id: "ROB2-D1"
+    question: "Dominio 1: Sesgo derivado del proceso de aleatorización (secuencia y ocultamiento)"
+    verifiability: "OBJETIVO_TEXTUAL"
+    patterns_es: ["secuencia aleatoria", "ocultamiento", "aleatorización"]
+    patterns_en: ["random sequence", "allocation concealment", "randomization"]
+  - id: "ROB2-D2"
+    question: "Dominio 2: Sesgo debido a desviaciones de las intervenciones previstas"
+    verifiability: "JUICIO_HUMANO"
+  - id: "ROB2-D3"
+    question: "Dominio 3: Sesgo debido a datos de desenlace faltantes"
+    verifiability: "JUICIO_HUMANO"
+  - id: "ROB2-D4"
+    question: "Dominio 4: Sesgo en la medición del desenlace"
+    verifiability: "JUICIO_HUMANO"
+  - id: "ROB2-D5"
+    question: "Dominio 5: Sesgo en la selección del resultado reportado (protocolo/registro previo)"
+    verifiability: "OBJETIVO_TEXTUAL"
+    patterns_es: ["ClinicalTrials", "protocolo publicado", "prerregistro", "desenlace primario"]
+    patterns_en: ["ClinicalTrials", "published protocol", "preregistered", "primary outcome"]

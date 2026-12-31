@@ -1,0 +1,64 @@
+{
+  "metadata": {
+    "source": "Retraction Watch Open Dataset via Crossref",
+    "version": "2026.12-core",
+    "snapshot_date": "2026-12-01",
+    "license": "Crossref Open Retraction Watch Terms"
+  },
+  "records": [
+    {
+      "doi": "10.1016/s0140-6736(97)11096-0",
+      "title": "Ileal-lymphoid-nodular hyperplasia, non-specific colitis, and pervasive developmental disorder in children",
+      "first_author": "Wakefield",
+      "year": 1998,
+      "retraction_date": "2010-02-02",
+      "status": "RETRACTED",
+      "reason": "Falsification/Fabrication of Data; Ethical Violations by Author; Misconduct by Author"
+    },
+    {
+      "doi": "10.1016/s0140-6736(20)31180-6",
+      "title": "Hydroxychloroquine or chloroquine with or without a macrolide for treatment of COVID-19: a multinational registry analysis",
+      "first_author": "Mehra",
+      "year": 2020,
+      "retraction_date": "2020-06-05",
+      "status": "RETRACTED",
+      "reason": "Unreliable Data; Concerns/Issues About Veracity of Data"
+    },
+    {
+      "doi": "10.1056/nejmoa2007621",
+      "title": "Cardiovascular Disease, Drug Therapy, and Mortality in Covid-19",
+      "first_author": "Mehra",
+      "year": 2020,
+      "retraction_date": "2020-06-04",
+      "status": "RETRACTED",
+      "reason": "Unreliable Data; Lack of Access to Raw Data"
+    },
+    {
+      "doi": "10.1016/j.ijantimicag.2020.105949",
+      "title": "Hydroxychloroquine and azithromycin as a treatment of COVID-19: results of an open-label non-randomized clinical trial",
+      "first_author": "Gautret",
+      "year": 2020,
+      "retraction_date": "2024-12-17",
+      "status": "RETRACTED",
+      "reason": "Ethical Violations; Concerns/Issues About Data and Methodology"
+    },
+    {
+      "doi": "10.1126/science.1112286",
+      "title": "Patient-Specific Embryonic Stem Cells Derived from Human SCNT Blastocysts",
+      "first_author": "Hwang",
+      "year": 2005,
+      "retraction_date": "2006-01-20",
+      "status": "RETRACTED",
+      "reason": "Falsification/Fabrication of Data; Duplication of Image"
+    },
+    {
+      "doi": "10.1001/jama.2013.281053",
+      "title": "Synthetic Retracted Clinical Trial Example for Validation",
+      "first_author": "Fabricator",
+      "year": 2013,
+      "retraction_date": "2018-05-15",
+      "status": "RETRACTED",
+      "reason": "Falsification/Fabrication of Data; Statistical Anomalies"
+    }
+  ]
+}

@@ -1,0 +1,180 @@
+name: Release — Ejecutables PyInstaller (Windows, macOS, Linux) y SHA256SUMS
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-binaries:
+    name: Build ${{ matrix.os }} (${{ matrix.artifact_name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact_name: health-audit-linux-x64
+            bin_name: health-audit
+            add_data_sep: ":"
+          - os: macos-latest
+            artifact_name: health-audit-macos-arm64
+            bin_name: health-audit
+            add_data_sep: ":"
+          - os: windows-latest
+            artifact_name: health-audit-windows-x64.exe
+            bin_name: health-audit.exe
+            add_data_sep: ";"
+
+    env:
+      PYTHONHASHSEED: "0"
+      PYTHONUTF8: "1"
+
+    steps:
+      - name: Checkout repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Instalar dependencias Desktop-Full y PyInstaller
+        run: |
+          python -m pip install --upgrade pip setuptools wheel
+          pip install -r requirements.txt
+          pip install -e ".[desktop]"
+          pip install pyinstaller
+
+      - name: Compilar binario autocontenido con PyInstaller (--add-data config y resources)
+        shell: bash
+        run: |
+          SEP="${{ matrix.add_data_sep }}"
+          pyinstaller \
+            --onefile \
+            --clean \
+            --noconfirm \
+            --name health-audit \
+            --add-data "src/health_audit/config${SEP}health_audit/config" \
+            --add-data "src/health_audit/resources${SEP}health_audit/resources" \
+            --collect-submodules health_audit \
+            --hidden-import defusedxml.ElementTree \
+            --hidden-import pypdf \
+            --hidden-import pymupdf \
+            --hidden-import docx \
+            --hidden-import cv2 \
+            scripts/pyinstaller_entry.py
+
+      - name: Renombrar ejecutable final por plataforma
+        shell: bash
+        run: |
+          mkdir -p release_dist
+          cp "dist/${{ matrix.bin_name }}" "release_dist/${{ matrix.artifact_name }}"
+          chmod +x "release_dist/${{ matrix.artifact_name }}" || true
+
+      - name: Smoke test del binario compilado (--version y auditoría offline real)
+        shell: bash
+        run: |
+          BIN="release_dist/${{ matrix.artifact_name }}"
+          "$BIN" --version
+          python - <<'PY'
+          import json
+          import subprocess
+          import sys
+          import tempfile
+          from pathlib import Path
+
+          bin_path = Path("release_dist/${{ matrix.artifact_name }}").resolve()
+          with tempfile.TemporaryDirectory() as tmp:
+              tmp_path = Path(tmp)
+              sample = tmp_path / "smoke_manuscript.txt"
+              sample.write_text(
+                  "Narrative Review of Preventive Screening Protocols\n"
+                  "Author: Jane Doe, ORCID: 0000-0002-1825-0097\n"
+                  "Abstract\n"
+                  "This narrative review synthesizes screening guidelines from 2020 to 2025.\n"
+                  "Methods\n"
+                  "We conducted a literature search in PubMed and Scopus between 2020 and 2025.\n"
+                  "Funding: Public university grant. Conflict of interest: None declared.\n"
+                  "Discussion\n"
+                  "Limitations and contradictory findings are discussed.\n"
+                  "References\n"
+                  "1. Smith J. Screening overview. J Med. 2023;10:1-8. doi:10.1000/xyz123\n",
+                  encoding="utf-8",
+              )
+              out_dir = tmp_path / "out"
+              proc = subprocess.run(
+                  [
+                      str(bin_path),
+                      "run",
+                      "--input",
+                      str(sample),
+                      "--out",
+                      str(out_dir),
+                      "--offline",
+                      "--fixed-timestamp",
+                      "2026-01-01T00:00:00Z",
+                  ],
+                  capture_output=True,
+                  text=True,
+                  check=False,
+              )
+              print(proc.stdout)
+              print(proc.stderr, file=sys.stderr)
+              assert proc.returncode in (0, 2), f"Smoke test exit inesperado: {proc.returncode}"
+              manifests = list(out_dir.rglob("audit_manifest.json"))
+              reports = list(out_dir.rglob("reporte_autor.html"))
+              assert len(manifests) == 1, "Falta audit_manifest.json en smoke test"
+              assert len(reports) == 1, "Falta reporte_autor.html en smoke test"
+              data = json.loads(manifests[0].read_text(encoding="utf-8"))
+              assert data["meta_04_inputs_unchanged"] is True
+              assert data["app_version"] == "1.0.0"
+              assert len(data["catalog_versions"]) >= 3
+              assert all(c["sha256_verified"] for c in data["catalog_versions"])
+              print("Smoke test binario OK:", data["run_id"], data["triage_level"])
+          PY
+
+      - name: Subir binario compilado como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: release_dist/${{ matrix.artifact_name }}
+
+  publish-release:
+    name: Generar SHA256SUMS.txt y publicar GitHub Release
+    needs: build-binaries
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar binarios compilados
+        uses: actions/download-artifact@v4
+        with:
+          path: release_assets
+          merge-multiple: true
+
+      - name: Generar SHA256SUMS.txt determinístico
+        shell: bash
+        working-directory: release_assets
+        run: |
+          LC_ALL=C sha256sum health-audit-* | sort -k2 > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Subir paquete consolidado con SHA256SUMS.txt
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-bundle-with-checksums
+          path: release_assets/*
+
+      - name: Publicar GitHub Release (solo en tags v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release_assets/health-audit-*
+            release_assets/SHA256SUMS.txt

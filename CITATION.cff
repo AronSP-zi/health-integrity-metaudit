@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+title: "Health Integrity Metaudit"
+message: "Si utilizas este software o sus reportes en evaluación editorial o investigación, cita esta versión."
+type: software
+version: "1.0.0"
+date-released: "2026-12-30"
+license: "MIT"
+authors:
+  - family-names: "Salinas Pérez"
+    given-names: "Aron Benjamín"
+    orcid: "https://orcid.org/0009-0004-7046-5564"
+abstract: "Filtro automatizado, gratuito, determinístico y reproducible de integridad científica y reproducibilidad pre-revisión por pares para manuscritos en ciencias de la salud."
+keywords:
+  - research integrity
+  - reproducibility
+  - meta-research
+  - health sciences
+  - GRIM
+  - GRIMMER
+  - statcheck
+  - Retraction Watch
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.PENDING"
+    description: "DOI permanente de Zenodo (actualizar al publicar release)"
