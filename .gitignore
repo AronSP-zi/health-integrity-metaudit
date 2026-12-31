@@ -32,9 +32,9 @@ Thumbs.db
 out/
 reports/
 audit_output/
-pilot_*/
-benchmark_*/
-zombie_context_out/
+/pilot_*/
+/benchmark_*/
+/zombie_context_out/
 
 # Excepciones: conservar fixtures sintéticos propios de la suite de pruebas (sin re-incluir __pycache__/*.pyc)
 !tests/fixtures/**/*.csv
