@@ -1303,6 +1303,17 @@ def run_reference_checks(
                     "; ".join(self_doi_unverified_reasons),
                 )
             )
+        elif not http_client.online:
+            not_verified.append(
+                RuleNotVerified(
+                    "REF-02a",
+                    "OFFLINE_CURATED_SEED_ONLY",
+                    (
+                        f"Modo --offline sin coincidencias en la semilla curada local ({len(rw_records)} DOIs); "
+                        "la verificación amplia de retractaciones requiere --online."
+                    ),
+                )
+            )
         else:
             passed.append("REF-02a")
     if not ref02b_hit:

@@ -277,3 +277,37 @@ def test_pyproject_beta_classifier_and_benchmark_exit_guard() -> None:
     bench_src = (REPO_ROOT / "tests" / "benchmark_gold_standard" / "run_benchmark.py").read_text(encoding="utf-8")
     assert 'negative_false_critical_count"] > 0' in bench_src
     assert "raise SystemExit(1)" in bench_src
+
+
+def test_ref02a_offline_without_seed_hit_goes_to_rules_not_verified(tmp_path: Path) -> None:
+    """En modo --offline sin hit contra la semilla local, REF-02a debe ir a rules_not_verified (OFFLINE_CURATED_SEED_ONLY)."""
+    ms = tmp_path / "offline_clean_refs.md"
+    ms.write_text(
+        "# Narrative Review of Clinical Biomarkers\n\n"
+        "## Abstract\nThe aim of this narrative review is to summarize clinical biomarkers.\n\n"
+        "## Methods\nLiterature search in PubMed.\n\n"
+        "## Discussion\nLimitations and contradictory findings are discussed.\n\n"
+        "## Declarations\nFunding: None. Conflict of interest: None.\n\n"
+        "## References\n"
+        "1. Smith J (2023). Standard clinical biomarkers. J Med. doi: 10.1000/normal2023.\n",
+        encoding="utf-8",
+    )
+    manifest, _ = run_audit(
+        input_path=ms,
+        out_dir=tmp_path / "out_ref02a_offline",
+        online=False,
+        fixed_timestamp="2026-01-01T00:00:00Z",
+    )
+    assert "REF-02a" not in manifest.rules_passed
+    nv_by_rule = {item["rule_id"]: item for item in manifest.rules_not_verified}
+    assert "REF-02a" in nv_by_rule
+    assert nv_by_rule["REF-02a"]["reason_code"] == "OFFLINE_CURATED_SEED_ONLY"
+
+
+def test_grimmer_docstring_reflects_floating_point_approximation() -> None:
+    """El docstring de grimmer_test no debe afirmar exactitud simbólica y debe indicar punto flotante."""
+    from health_audit.checks.statistics import grimmer_test
+
+    doc = (grimmer_test.__doc__ or "").lower()
+    assert "exacto" not in doc
+    assert "float" in doc or "punto flotante" in doc

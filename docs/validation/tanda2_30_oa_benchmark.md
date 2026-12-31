@@ -12,20 +12,23 @@ health-audit run --input <articulo.pdf> --out <carpeta_salida>/ --online
 
 ## 1. Resumen de métricas (Antes vs. Después de la micro-calibración)
 
+> **Nota estadística sobre el alcance muestral:** Los estratos problemáticos (`n = 5` artículos por categoría: `retracted_img`, `iclac` y `cites_retracted`) constituyen una **serie de casos exploratoria** para pruebas de humo/calibración y **no** representan una estimación de sensibilidad (*recall*) poblacional generalizable.
+
 | Métrica | Corrida en frío (pre-calibración) | Corrida post-calibración (`v1.0.0`) |
 | :--- | :---: | :---: |
 | **Artículos completados sin timeout** | 25 / 30 (5 timeouts) | **30 / 30 (0 timeouts)** |
 | **Tiempo mediano / máximo por PDF (`--online`)** | 115,9 s / 233,5 s | **35,6 s / 101,0 s** |
 | **Limpios (`clean`, n=15) con `ING-03` `CRITICO`** | 8 / 15 | **4 / 15** |
 | **Limpios (`clean`, n=15) con `exit=3`** | 4 / 15 *(sobre 12 completados)* | **6 / 15** *(ver notas de desglose abajo)* |
-| **Recall `REF-02a` en retractados (`retracted_img`, n=5)** | 2 / 5 (40 %) | **5 / 5 (100 %)** |
-| **Señal forense `IMG-02/03/07` en retractados por imagen (n=5)** | 4 / 5 (80 %) | **4 / 5 (80 %)** |
-| **Recall `BIO-01` en líneas mal identificadas ICLAC (n=5)** | 5 / 5 (100 %) | **5 / 5 (100 %)** |
-| **Recall `REF-02a/b` en artículos que citan retractados (n=5)** | 2 / 5 (40 %) | **5 / 5 (100 %)** |
+| **Detección `REF-02a` en serie `retracted_img` (n=5)** | 2 / 5 | **5 / 5** |
+| **Señal forense `IMG-02/03/07` en serie `retracted_img` (n=5)** | 4 / 5 | **4 / 5** |
+| **Detección `BIO-01` en serie `iclac` (n=5)** | 5 / 5 | **5 / 5** |
+| **Detección `REF-02a/b` en serie `cites_retracted` (n=5)** | 2 / 5 | **5 / 5** |
 
 ### Notas transparentes sobre la cohorte `clean` (n = 15)
 - **Hallazgos reales inesperados en artículos no retractados:** `clean_05`, `clean_12` y `clean_15` citan en su bibliografía artículos retractados reales verificados vía Crossref (`REF-02a` / `REF-02b`).
-- **Ruido residual honestamente observado (`exit=3` en 6/15 limpios):** los 6 casos `exit=3` en `clean` provienen de `REF-01a/b` por DOIs malformados/partidos o metadatos divergentes en bibliografía (`clean_02`, `clean_03`, `clean_06`, `clean_10`, `clean_13`), un `/EmbeddedFile` o acción activa en PDF editorial (`clean_04`: `SEC-04`), un `ING-09` (`clean_02`), y duplicación exacta de iconos/paneles en `clean_10` (`IMG-01`). Por esta razón el paquete declara explícitamente estado **`Development Status :: 4 - Beta`** y requiere revisión humana de todo hallazgo.
+- **Artículos limpios con `0 CRITICO` y `exit=2` (`clean_07`, `clean_08`, `clean_14`):** terminaron en `exit=2` (`REVISION_METODOLOGICA_REQUERIDA`) únicamente por advertencias metodológicas/de reporte (`ING-05` suplementos no adjuntos en `--input`, `ING-07` conflictos de interés, `ING-08` declaración de IA generativa y `RED-04` siglas sin definir; adicionalmente `CLM-04`/`RED-03` en `clean_07` e `ING-11` afiliación en `clean_14`), con **0 hallazgos `CRITICO`**.
+- **Ruido residual honestamente observado (`exit=3` en 6/15 limpios):** los 6 casos `exit=3` en `clean` provienen de `REF-01a/b` por DOIs truncados/partidos o metadatos divergentes al parsear el PDF —en particular `clean_13` disparó `REF-01a` (HTTP 404 en Crossref/OpenAlex/DataCite) debido al DOI truncado `10.1186/1757-2215` al partirse en la maquetación del PDF (`clean_02`, `clean_03`, `clean_06`, `clean_10`, `clean_13`)—, una acción/objeto activo en PDF editorial (`clean_04`: `SEC-04`), un `ING-09` (`clean_02`), y duplicación exacta de paneles/elementos en `clean_10` (`IMG-01`). Por esta razón el paquete declara explícitamente estado **`Development Status :: 4 - Beta`** y requiere revisión humana de todo hallazgo.
 
 ## 2. Tabla pública reproducible de los 30 DOIs (resultados post-calibración)
 

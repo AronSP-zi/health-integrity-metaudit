@@ -291,11 +291,11 @@ Todos los parámetros son sobreescribibles mediante `--config` y su hash (`confi
 | `RED-02` (Restos de IA) | Detecta frases residuales de *prompt*/chat (*"As an AI language model"*, *"Regenerate response"*, *"Certainly! Here is..."*). **Excepción contextual:** si el manuscrito evalúa LLMs y la frase aparece dentro de citas textuales o tablas de ejemplos de salida, degrada a `NEUTRO_INFORMATIVO` / abstención. |
 | `REP-05` (Sandbox) | Desactivado por defecto (`--run-sandbox`). Límites: `timeout = 30 s`, RAM `512 MB`, sin red, solo lectura sobre datos y escritura en temporal efímero `0700`. |
 
-### 6.2 Protocolo de Benchmark *Gold Standard* (`tests/benchmark_gold_standard/`)
-Para controlar empíricamente falsos positivos y falsos negativos antes de cada release público (`v0.2.0`, `v0.5.0`, `v1.0.0`):
-- **Controles negativos (20 artículos reales limpios):** Manuscritos en inglés y español (incluyendo autores con doble apellido hispano, referencias latinoamericanas sin DOI, columnas derivadas como `imc`/`egfr`, figuras exportadas desde Photoshop/Illustrator y citas críticas legítimas a artículos retractados). Meta obligatoria: **0 % de falsos `CRITICO` en reglas `STABLE`**.
-- **Controles positivos (20 casos reales documentados):** Artículos retractados o con errores verificados en PubPeer (errores GRIM/statcheck/simetría de IC, citas zombies afirmativas, DOIs alucinados, citas distorsionadas verificables en OA, líneas celulares ICLAC, tablas duplicadas o scripts sintéticos). Se calcula **precisión y sensibilidad (*recall*) por familia** y se publica en `README.md`.
-- **Promoción de madurez:** Una regla solo pasa de `EXPERIMENTAL` a `STABLE` cuando alcanza precisión $\ge 95\,\%$ sobre el *Gold Standard*.
+### 6.2 Protocolo de Benchmark *Gold Standard* y Suite Sintética de CI (`tests/benchmark_gold_standard/`)
+Para controlar falsos positivos y falsos negativos de forma transparente y reproducible se separan explícitamente dos niveles de validación:
+- **Suite sintética determinista de regresión para CI (`tests/benchmark_gold_standard/`):** contiene 5 casos sintéticos controlados (**4 controles negativos limpios** + **1 paquete positivo sintético defectuoso**) ejecutados en cada *push* por `.github/workflows/ci.yml` en Python 3.11 y 3.12. `run_benchmark.py` exige **0 % de falsos `CRITICO` en reglas `STABLE`** sobre los controles negativos y falla el CI con código de salida `1` si aparece cualquiera.
+- **Evaluación empírica externa sobre artículos Open Access reales:** la tabla pública reproducible de los 30 DOIs Open Access de la Tanda 2 (serie de casos exploratoria por estrato, separada de la suite sintética de CI) y sus métricas pre/post calibración se documentan en [docs/validation/tanda2_30_oa_benchmark.md](../docs/validation/tanda2_30_oa_benchmark.md).
+- **Meta de promoción de madurez (roadmap hacia estabilidad):** la meta de referencia para promover reglas de `EXPERIMENTAL` a `STABLE` tras validación externa ampliada es alcanzar $\ge 20$ controles negativos y $\ge 20$ controles positivos reales documentados con precisión $\ge 95\,\%$ y `0 %` de falsos `CRITICO` `STABLE`.
 
 ---
 

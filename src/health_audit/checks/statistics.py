@@ -75,7 +75,7 @@ def grim_test(mean_str: str, n: int) -> bool:
 
 
 def grimmer_test(mean_str: str, sd_str: str, n: int) -> bool:
-    """Test GRIMMER exacto (Anaya 2016 / Allard 2018): consistencia de DE dado N y media entera."""
+    """Test GRIMMER (Anaya 2016 / Allard 2018): consistencia de DE dado N y media entera (aproximación en punto flotante float/math.sqrt)."""
     if n < 2 or n > 100:
         return True
     norm_sd = sd_str.strip().replace(",", ".")
