@@ -185,7 +185,7 @@ def run_writing_checks(
                     certainty=Certainty.DET.value,
                     maturity=Maturity.EXPERIMENTAL.value,
                     severity=Severity.ADVERTENCIA.value,
-                    pattern_class=PatternClass.COMPATIBLE_CON_MANIPULACION_O_FABRICACION.value,
+                    pattern_class=PatternClass.FALLO_METODOLOGICO_O_REPORTE.value,
                     location=pkg.manuscript_name,
                     evidence=(
                         f"Tortured phrase detectada: '{m.group(0)}' (término científico estándar: '{std_term}'). "
@@ -242,7 +242,7 @@ def run_writing_checks(
                     certainty=Certainty.DET.value,
                     maturity=Maturity.EXPERIMENTAL.value,
                     severity=Severity.ADVERTENCIA.value,
-                    pattern_class=PatternClass.COMPATIBLE_CON_MANIPULACION_O_FABRICACION.value,
+                    pattern_class=PatternClass.FALLO_METODOLOGICO_O_REPORTE.value,
                     location=pkg.manuscript_name,
                     evidence=f"Resto de generación por IA sin editar ({label}): '{m.group(0)}'. Contexto: '{ctx}'.",
                     normalized_target=f"red02:{label}",

@@ -146,8 +146,18 @@ def test_red01_and_red02_never_escalate_to_exit_3(tmp_path: Path) -> None:
     manifest, _ = run_audit(input_path=ms, out_dir=tmp_path / "out_red", fixed_timestamp="2026-01-01T00:00:00Z")
     red01 = [f for f in manifest.findings if f["rule_id"] == "RED-01"]
     red02 = [f for f in manifest.findings if f["rule_id"] == "RED-02"]
-    assert len(red01) >= 1 and all(f["severity"] == "ADVERTENCIA" and f["maturity"] == "EXPERIMENTAL" for f in red01)
-    assert len(red02) >= 1 and all(f["severity"] == "ADVERTENCIA" and f["maturity"] == "EXPERIMENTAL" for f in red02)
+    assert len(red01) >= 1 and all(
+        f["severity"] == "ADVERTENCIA"
+        and f["maturity"] == "EXPERIMENTAL"
+        and f["pattern_class"] == "FALLO_METODOLOGICO_O_REPORTE"
+        for f in red01
+    )
+    assert len(red02) >= 1 and all(
+        f["severity"] == "ADVERTENCIA"
+        and f["maturity"] == "EXPERIMENTAL"
+        and f["pattern_class"] == "FALLO_METODOLOGICO_O_REPORTE"
+        for f in red02
+    )
     assert manifest.exit_code != 3
     assert manifest.triage_level != "ALTA_PRIORIDAD_INVESTIGACION_INTEGRIDAD"
 

@@ -382,10 +382,12 @@ def test_writing_red01_red02_llm_exception_and_red04(tmp_path: Path) -> None:
     assert "RED-01" in by_rule
     assert by_rule["RED-01"]["severity"] == "ADVERTENCIA"
     assert by_rule["RED-01"]["maturity"] == "EXPERIMENTAL"
+    assert by_rule["RED-01"]["pattern_class"] == "FALLO_METODOLOGICO_O_REPORTE"
     assert by_rule["RED-01"]["human_review_required"] is True
     assert "RED-02" in by_rule
     assert by_rule["RED-02"]["severity"] == "ADVERTENCIA"
     assert by_rule["RED-02"]["maturity"] == "EXPERIMENTAL"
+    assert by_rule["RED-02"]["pattern_class"] == "FALLO_METODOLOGICO_O_REPORTE"
     assert by_rule["RED-02"]["human_review_required"] is True
     assert "RED-04" in by_rule
     assert m_bad.triage_level != TriageLevel.ALTA_PRIORIDAD_INVESTIGACION_INTEGRIDAD.value
