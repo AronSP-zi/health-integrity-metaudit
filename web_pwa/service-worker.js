@@ -1,6 +1,6 @@
 "use strict";
 
-const CACHE_NAME = "health-integrity-metaudit-pwa-v1.0.0";
+const CACHE_NAME = "health-integrity-metaudit-pwa-v1.0.1";
 const APP_SHELL_ASSETS = [
   "./",
   "./index.html",
@@ -40,18 +40,21 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // Nunca interferir con el manifiesto de wheels ni con los paquetes .whl servidos desde GitHub Pages
+  if (url.pathname.includes("/wheels/")) {
+    return;
+  }
+
+  // Network-first para app shell (evita servir app.js/index.html obsoletos en móviles), con fallback a caché offline
   event.respondWith(
-    caches.match(req).then((cached) => {
-      if (cached) {
-        return cached;
-      }
-      return fetch(req).then((resp) => {
+    fetch(req)
+      .then((resp) => {
         if (resp && resp.status === 200 && resp.type === "basic") {
           const clone = resp.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
         }
         return resp;
-      });
-    })
+      })
+      .catch(() => caches.match(req))
   );
 });

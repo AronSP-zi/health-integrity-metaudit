@@ -2,7 +2,6 @@
 
 const PYODIDE_INDEX_URL = "https://cdn.jsdelivr.net/pyodide/v0.27.5/full/";
 const PYODIDE_SCRIPT_URL = `${PYODIDE_INDEX_URL}pyodide.js`;
-const DEFAULT_WHEEL_NAME = "health_integrity_metaudit-1.0.0-py3-none-any.whl";
 
 let pyodideInstance = null;
 let pyodideInitPromise = null;
@@ -91,19 +90,19 @@ function loadExternalScript(src) {
   });
 }
 
-async function resolveWheelUrl() {
-  try {
-    const resp = await fetch("./wheels/wheel_manifest.json", { cache: "no-store" });
-    if (resp.ok) {
-      const data = await resp.json();
-      if (data && typeof data.wheel === "string" && data.wheel.endsWith(".whl")) {
-        return new URL(`./wheels/${data.wheel}`, window.location.href).href;
-      }
-    }
-  } catch (_) {
-    // Fallback al nombre por defecto de v1.0.0
+async function resolveWheelUrls() {
+  const manifestUrl = new URL("./wheels/manifest.json", window.location.href).href;
+  const resp = await fetch(manifestUrl, { cache: "no-store" });
+  if (!resp.ok) {
+    throw new Error(`No se pudo cargar ${manifestUrl} (HTTP ${resp.status}).`);
   }
-  return new URL(`./wheels/${DEFAULT_WHEEL_NAME}`, window.location.href).href;
+  const data = await resp.json();
+  if (!data || !Array.isArray(data.wheels) || data.wheels.length === 0) {
+    throw new Error("El archivo wheels/manifest.json no contiene una lista válida de paquetes .whl.");
+  }
+  return data.wheels
+    .filter((fname) => typeof fname === "string" && fname.endsWith(".whl") && !fname.includes(".."))
+    .map((fname) => new URL(`./wheels/${fname}`, window.location.href).href);
 }
 
 async function ensurePyodideReady() {
@@ -115,17 +114,26 @@ async function ensurePyodideReady() {
     await loadExternalScript(PYODIDE_SCRIPT_URL);
 
     const pyodide = await window.loadPyodide({ indexURL: PYODIDE_INDEX_URL });
-    setStatus("Cargando módulos científicos (numpy, scipy, pillow, pyyaml)...", "loading");
-    await pyodide.loadPackage(["micropip", "numpy", "scipy", "pillow", "pyyaml"]);
+    setStatus("Cargando módulos precompilados (numpy, scipy, pillow, pyyaml, lxml, requests)...", "loading");
+    await pyodide.loadPackage([
+      "micropip",
+      "numpy",
+      "scipy",
+      "pillow",
+      "pyyaml",
+      "lxml",
+      "requests",
+      "typing-extensions",
+    ]);
 
-    setStatus("Instalando paquete puro Python (pypdf, defusedxml, python-docx, health_audit)...", "loading");
-    const wheelUrl = await resolveWheelUrl();
-    pyodide.globals.set("_WHEEL_URL", wheelUrl);
+    setStatus("Instalando wheels locales PWA-Core (defusedxml, pypdf, python-docx, health_audit)...", "loading");
+    const wheelUrls = await resolveWheelUrls();
+    pyodide.globals.set("_WHEEL_URLS", wheelUrls);
 
     await pyodide.runPythonAsync(`
 import micropip
-await micropip.install(["defusedxml", "pypdf", "python-docx"], keep_going=True)
-await micropip.install(_WHEEL_URL, deps=False)
+for _wheel_url in _WHEEL_URLS.to_py():
+    await micropip.install(str(_wheel_url), deps=False, keep_going=False)
 import health_audit
 from health_audit.pwa_runner import run_pwa_audit_json
 `);

@@ -198,16 +198,22 @@ def test_github_workflows_yaml_valid_and_complete() -> None:
     assert "web_pwa" in pages_raw
     assert "deploy-pages" in pages_raw
     assert "pip wheel" in pages_raw
+    assert "pip download" in pages_raw
+    assert "defusedxml" in pages_raw and "pypdf" in pages_raw and "python-docx" in pages_raw
+    assert "manifest.json" in pages_raw
 
 
 def test_web_pwa_static_assets_csp_and_security() -> None:
-    """Valida archivos estáticos de web_pwa/, CSP WASM, iframe sandbox y ausencia de innerHTML/eval."""
+    """Valida archivos estáticos de web_pwa/, CSP WASM, instalación secuencial deps=False, iframe sandbox y ausencia de innerHTML/eval."""
     pwa_dir = REPO_ROOT / "web_pwa"
     for fname in ("index.html", "styles.css", "app.js", "manifest.webmanifest", "service-worker.js", "icon.svg"):
         assert (pwa_dir / fname).is_file(), f"Falta archivo PWA obligatorio: {fname}"
 
     html = (pwa_dir / "index.html").read_text(encoding="utf-8")
     assert "script-src 'self' 'wasm-unsafe-eval'" in html
+    assert "connect-src 'self' https://cdn.jsdelivr.net;" in html
+    assert "pypi.org" not in html
+    assert "files.pythonhosted.org" not in html
     assert "object-src 'none'" in html
     assert "base-uri 'none'" in html
     assert 'sandbox=""' in html
@@ -221,6 +227,11 @@ def test_web_pwa_static_assets_csp_and_security() -> None:
 
     js = (pwa_dir / "app.js").read_text(encoding="utf-8")
     assert "loadPyodide" in js
+    assert '"lxml"' in js and '"requests"' in js and '"pyyaml"' in js
+    assert "./wheels/manifest.json" in js
+    assert "for _wheel_url in" in js
+    assert "deps=False, keep_going=False" in js
+    assert "keep_going=True" not in js
     assert "run_pwa_audit_json" in js
     assert "innerHTML" not in js
     assert "eval(" not in js
@@ -229,6 +240,8 @@ def test_web_pwa_static_assets_csp_and_security() -> None:
 
     sw = (pwa_dir / "service-worker.js").read_text(encoding="utf-8")
     assert "caches.open" in sw and "index.html" in sw
+    assert "v1.0.1" in sw
+    assert "/wheels/" in sw
 
 
 def test_wheel_packaging_includes_config_and_all_resources(tmp_path: Path) -> None:
