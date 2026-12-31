@@ -1,10 +1,32 @@
 # Health Integrity Metaudit (`v1.0.0`)
 
+[![CI](https://github.com/AronSP-zi/health-integrity-metaudit/actions/workflows/ci.yml/badge.svg)](https://github.com/AronSP-zi/health-integrity-metaudit/actions/workflows/ci.yml)
+[![PWA Web](https://img.shields.io/badge/App_Web-Activa_en_GitHub_Pages-0f766e?logo=googlechrome&logoColor=white)](https://aronsp-zi.github.io/health-integrity-metaudit/)
+[![Estado](https://img.shields.io/badge/Estado-Beta-d97706)](pyproject.toml)
+[![Licencia](https://img.shields.io/badge/Licencia-MIT_%2F_CC--BY_4.0-2563eb)](LICENSE)
+
 Filtro automatizado, gratuito, determinístico y reproducible de integridad científica y reproducibilidad pre-revisión por pares (*pre-peer-review desk-check*) para manuscritos en ciencias de la salud, basado en [specs/00_MASTER_SPEC.md](specs/00_MASTER_SPEC.md) (`v1.6.0`).
+
+---
+
+## Usar ahora sin instalar nada (en 1 clic)
+
+[![Abrir aplicación web ahora (1 clic — sin instalar)](https://img.shields.io/badge/ABRIR_APLICACI%C3%93N_WEB_AHORA-1_clic_%C2%B7_sin_instalar_%C2%B7_gratis-0f766e?style=for-the-badge&logo=googlechrome&logoColor=white)](https://aronsp-zi.github.io/health-integrity-metaudit/)
+
+> Enlace directo: **https://aronsp-zi.github.io/health-integrity-metaudit/** *(no necesitas instalar programas, crear cuentas ni saber usar GitHub)*.
+
+1. **Abre el enlace** desde tu computador o celular.
+2. **Selecciona tu manuscrito** (`.pdf`, `.docx`, `.md` o `.txt`, y opcionalmente tablas `.csv`). Tu archivo **nunca se sube a ningún servidor**: se analiza íntegramente dentro de tu propio navegador *(la página solo descarga el motor Pyodide/WASM desde CDN para ejecutarse localmente)*.
+3. **Revisa o descarga el informe** con evidencia literal de cada hallazgo (`reporte_autor.html` + `audit_manifest.json`) y copia en un clic la cita para la sección de *Métodos*.
+
+| Modalidad | ¿Para quién es? | ¿Qué incluye? |
+| :--- | :--- | :--- |
+| **Versión Web (1 clic, sin instalar)** | Investigadores, editores y revisores que desean una revisión rápida desde el navegador | Estadística (`GRIM`, `GRIMMER`, `statcheck`, IC 95 %), tablas/microdatos, gobernanza ética/PII/ORCID, líneas celulares ICLAC v14, referencias offline, redacción y pre-ficha crítica. **Zero-upload** en el navegador. |
+| **Versión Escritorio / CLI (completa)** | Equipos editoriales, revisores técnicos o auditorías por lote | Todo lo de la versión web **más** forense visual con OpenCV (`IMG-02/03/07`: espejo H/V, rotación, zoom, *copy-move* y empalmes de blots), verificación `--online` de DOIs/retractaciones en Crossref/OpenAlex, contraste cita–fuente OA (`--verify-citations-fulltext`) y ejecución acotada *best-effort* (`--run-sandbox`). |
 
 > **Aviso legal:** Esta herramienta se distribuye *"tal cual"* (*AS IS*) bajo licenciamiento dual (`MIT` para código y pruebas; `CC-BY 4.0` para especificaciones, catálogos y documentación). No sustituye el criterio humano ni constituye una acusación legal de mala conducta científica. Ver [DISCLAIMER.md](DISCLAIMER.md).
 
-## Dos perfiles de distribución gratuita ($0)
+## Detalle técnico de los dos perfiles de distribución ($0)
 
 | Perfil | Entorno | Capacidades | Reglas exclusivas / notas |
 | :--- | :--- | :--- | :--- |
