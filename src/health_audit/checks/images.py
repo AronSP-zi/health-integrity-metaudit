@@ -253,7 +253,7 @@ def _is_multichannel_if_pair(
     signed_angle_deg: float,
     scale: float,
 ) -> bool:
-    """Filtro anti-ruido de inmunofluorescencia multicanal (nunca descarta si hubo espejo o giro >= 15°)."""
+    """Filtro anti-ruido de inmunofluorescencia multicanal: solo descarta pares sin espejo con |rot| < 5° y 0.95 <= scale <= 1.05."""
     if rgb_a is None or rgb_b is None:
         return False
     if flip_mode != "none":
