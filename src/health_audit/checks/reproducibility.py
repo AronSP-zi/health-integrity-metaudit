@@ -115,7 +115,12 @@ def run_script_in_sandbox(
     timeout_seconds: int = 30,
     max_ram_mb: int = 512,
 ) -> tuple[bool, str]:
-    """Ejecuta un script Python en subproceso aislado sin red, con límites de RAM/CPU y datos solo lectura (REP-05)."""
+    """Ejecuta un script Python en subproceso acotado best-effort (REP-05).
+
+    Aplica límites de CPU/RAM (RLIMIT), entorno mínimo, copias de datos en modo solo lectura (0400)
+    y bloqueo en capa Python de socket/urllib. NO proporciona aislamiento a nivel de sistema operativo
+    (namespaces/seccomp); para código no confiable se recomienda ejecutar dentro de un contenedor o VM.
+    """
     with EphemeralWorkspace(prefix="rep05_sandbox_") as sb_dir:
         # Copiar datos en modo solo lectura (0o400)
         for df in data_files:
@@ -177,13 +182,16 @@ def run_script_in_sandbox(
                 check=False,
             )
             if proc.returncode == 0:
-                return True, f"Ejecución sandbox exitosa (exit=0, timeout={timeout_seconds}s, RAM<={max_ram_mb}MB, red bloqueada)."
+                return True, (
+                    f"Ejecución acotada best-effort exitosa (exit=0, timeout={timeout_seconds}s, "
+                    f"RAM<={max_ram_mb}MB, red bloqueada en Python; sin aislamiento de SO)."
+                )
             err_tail = (proc.stderr or proc.stdout or "").strip()[-240:]
-            return False, f"Script finalizó con exit={proc.returncode} en sandbox: '{err_tail}'."
+            return False, f"Script finalizó con exit={proc.returncode} en ejecución acotada best-effort (REP-05): '{err_tail}'."
         except subprocess.TimeoutExpired:
-            return False, f"Script excedió timeout máximo de {timeout_seconds}s en sandbox REP-05."
+            return False, f"Script excedió timeout máximo de {timeout_seconds}s en ejecución acotada REP-05."
         except Exception as exc:
-            return False, f"Error lanzando sandbox REP-05: {exc}"
+            return False, f"Error lanzando ejecución acotada REP-05: {exc}"
 
 
 def run_reproducibility_checks(
@@ -509,18 +517,22 @@ def run_reproducibility_checks(
     if not rep04_issue:
         passed.append("REP-04")
 
-    # REP-05: Ejecución sandbox estrictamente opt-in (--run-sandbox)
+    # REP-05: Ejecución acotada best-effort estrictamente opt-in (--run-sandbox, sin aislamiento de SO)
     if profile == "pwa-core":
         not_verified.append(
             RuleNotVerified(
                 "REP-05",
                 "PWA_CORE_NO_SOPORTADO_USAR_DESKTOP",
-                "Ejecución aislada de scripts en sandbox (REP-05 / --run-sandbox) no está soportada en navegador (PWA-Core/WASM); use el ejecutable Desktop-Full.",
+                "Ejecución acotada best-effort de scripts (REP-05 / --run-sandbox) no está soportada en navegador (PWA-Core/WASM); use el ejecutable Desktop-Full.",
             )
         )
     elif not run_sandbox:
         not_verified.append(
-            RuleNotVerified("REP-05", "SANDBOX_OPT_IN_INACTIVO", "Ejecución aislada de scripts requiere --run-sandbox (desactivada por defecto).")
+            RuleNotVerified(
+                "REP-05",
+                "SANDBOX_OPT_IN_INACTIVO",
+                "Ejecución acotada best-effort de scripts requiere --run-sandbox (desactivada por defecto; sin aislamiento de SO — usar contenedor/VM para código no confiable).",
+            )
         )
     else:
         py_scripts = [s for s in pkg.scripts if s.language == "python"]

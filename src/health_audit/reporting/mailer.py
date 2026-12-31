@@ -8,7 +8,7 @@ from email.message import EmailMessage
 from pathlib import Path
 from typing import Any
 
-from health_audit import APP_NAME, ZENODO_DOI, __version__
+from health_audit import APP_NAME, __version__, get_citation_identifier
 
 
 def render_email_draft(manifest_dict: dict[str, Any]) -> str:
@@ -62,7 +62,7 @@ def render_email_draft(manifest_dict: dict[str, Any]) -> str:
             "",
             "Aviso legal: Esta herramienta técnica se entrega 'tal cual' (AS IS), no sustituye el criterio editorial "
             "humano y ningún hallazgo constituye acusación legal de mala conducta científica.",
-            f"Auditado con {APP_NAME} v{__version__} — DOI Zenodo: {ZENODO_DOI}",
+            f"Auditado con {APP_NAME} v{__version__} — {get_citation_identifier()}",
             "",
         ]
     )

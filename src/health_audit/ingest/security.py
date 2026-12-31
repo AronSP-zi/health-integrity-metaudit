@@ -48,12 +48,16 @@ class EphemeralWorkspace:
     def __init__(self, prefix: str = "health_audit_") -> None:
         self.prefix = prefix
         self.path: Path | None = None
+        self.created_0700: bool = False
+        self.cleaned_up: bool = False
         self._prev_sigint: Any = None
         self._prev_sigterm: Any = None
 
     def _cleanup(self) -> None:
         if self.path is not None and self.path.exists():
             shutil.rmtree(self.path, ignore_errors=True)
+        if self.path is not None:
+            self.cleaned_up = not self.path.exists()
 
     def _signal_handler(self, signum: int, _frame: Any) -> None:
         self._cleanup()
@@ -63,6 +67,8 @@ class EphemeralWorkspace:
         raw_dir = tempfile.mkdtemp(prefix=self.prefix)
         os.chmod(raw_dir, 0o700)
         self.path = Path(raw_dir)
+        self.created_0700 = (os.stat(raw_dir).st_mode & 0o777) == 0o700
+        self.cleaned_up = False
         if threading.current_thread() is threading.main_thread():
             self._prev_sigint = signal.getsignal(signal.SIGINT)
             self._prev_sigterm = signal.getsignal(signal.SIGTERM)
@@ -110,12 +116,14 @@ def validate_zip_safety(
     max_ratio: float = 100.0,
     max_uncompressed_mb: float = 200.0,
 ) -> list[str]:
-    """Valida archivos ZIP/DOCX contra zip-bomb, path traversal y macros VBA (SEC-04).
+    """Valida archivos ZIP/DOCX contra zip-bomb (leyendo bytes descomprimidos reales por chunks), path traversal y macros VBA (SEC-04).
 
     Retorna lista de rutas de macros VBA detectadas (ej. word/vbaProject.bin).
     """
     max_bytes = int(max_uncompressed_mb * 1024 * 1024)
-    total_uncompressed = 0
+    chunk_size = 65536
+    declared_uncompressed = 0
+    actual_total_uncompressed = 0
     total_compressed = 0
     macro_entries: list[str] = []
 
@@ -133,26 +141,51 @@ def validate_zip_safety(
                         "SEC-04",
                         f"Path traversal detectado dentro de archivo comprimido: {name}",
                     )
-                total_uncompressed += info.file_size
+
+                # 1. Validación rápida de metadatos declarados
+                declared_uncompressed += info.file_size
                 total_compressed += max(info.compress_size, 1)
-                if total_uncompressed > max_bytes:
+                if declared_uncompressed > max_bytes:
                     raise SecurityError(
                         "SEC-04",
-                        f"Zip bomb detectado: tamaño descomprimido ({total_uncompressed} bytes) excede {max_uncompressed_mb} MB.",
+                        f"Zip bomb detectado: tamaño descomprimido declarado ({declared_uncompressed} bytes) excede {max_uncompressed_mb} MB.",
                     )
                 if info.compress_size > 0 and (info.file_size / info.compress_size) > max_ratio:
                     raise SecurityError(
                         "SEC-04",
-                        f"Zip bomb detectado: ratio de compresión ({info.file_size / info.compress_size:.1f}:1) excede {max_ratio}:1 en {name}.",
+                        f"Zip bomb detectado: ratio de compresión declarado ({info.file_size / info.compress_size:.1f}:1) excede {max_ratio}:1 en {name}.",
                     )
+
+                # 2. Validación real por chunks (evita bypass mediante ZipInfo.file_size falsificado)
+                if not info.is_dir():
+                    actual_entry_bytes = 0
+                    with zf.open(info, "r") as member_fp:
+                        while True:
+                            chunk = member_fp.read(chunk_size)
+                            if not chunk:
+                                break
+                            actual_entry_bytes += len(chunk)
+                            actual_total_uncompressed += len(chunk)
+                            if actual_total_uncompressed > max_bytes:
+                                raise SecurityError(
+                                    "SEC-04",
+                                    f"Zip bomb detectado: bytes descomprimidos reales ({actual_total_uncompressed} bytes) exceden {max_uncompressed_mb} MB en {name}.",
+                                )
+                            if info.compress_size > 0 and (actual_entry_bytes / info.compress_size) > max_ratio:
+                                raise SecurityError(
+                                    "SEC-04",
+                                    f"Zip bomb detectado: ratio real de compresión ({actual_entry_bytes / info.compress_size:.1f}:1) excede {max_ratio}:1 en {name}.",
+                                )
+
                 lower_name = name.lower()
                 if lower_name.endswith("vbaproject.bin") or lower_name.endswith(".vba"):
                     macro_entries.append(name)
 
-            if total_compressed > 0 and (total_uncompressed / total_compressed) > max_ratio:
+            effective_uncompressed = max(declared_uncompressed, actual_total_uncompressed)
+            if total_compressed > 0 and (effective_uncompressed / total_compressed) > max_ratio:
                 raise SecurityError(
                     "SEC-04",
-                    f"Zip bomb detectado: ratio global ({total_uncompressed / total_compressed:.1f}:1) excede {max_ratio}:1.",
+                    f"Zip bomb detectado: ratio global ({effective_uncompressed / total_compressed:.1f}:1) excede {max_ratio}:1.",
                 )
     except zipfile.BadZipFile as exc:
         raise SecurityError("SEC-04", f"Archivo comprimido/DOCX corrupto: {zip_path.name}") from exc
@@ -393,27 +426,38 @@ class SafeHttpClient:
         self.resolver = resolver
         self.transport = transport
         self.endpoints_queried: list[str] = []
+        self.egress_checks_count: int = 0
         self._response_cache: dict[tuple[str, int], HttpResponseData] = {}
         self._host_consecutive_failures: dict[str, int] = {}
         self._open_circuits: dict[str, str] = {}
         self._lock = threading.Lock()
 
+    @staticmethod
+    def _build_session() -> requests.Session:
+        """Crea una sesión requests endurecida que ignora proxies/netrc del entorno (SEC-02)."""
+        session = requests.Session()
+        session.trust_env = False
+        session.proxies = {"http": None, "https": None}  # type: ignore[dict-item]
+        return session
+
     def _raw_get(self, url: str, headers: dict[str, str]) -> HttpResponseData:
         if self.transport is not None:
             return self.transport(url, headers, self.timeout)
-        resp = requests.get(
-            url,
-            headers=headers,
-            timeout=self.timeout,
-            verify=True,
-            allow_redirects=False,
-        )
-        return HttpResponseData(
-            status_code=resp.status_code,
-            headers={k.lower(): v for k, v in resp.headers.items()},
-            body=resp.content,
-            final_url=url,
-        )
+        with self._build_session() as session:
+            resp = session.get(
+                url,
+                headers=headers,
+                timeout=self.timeout,
+                verify=True,
+                allow_redirects=False,
+                proxies={"http": None, "https": None},  # type: ignore[arg-type]
+            )
+            return HttpResponseData(
+                status_code=resp.status_code,
+                headers={k.lower(): v for k, v in resp.headers.items()},
+                body=resp.content,
+                final_url=url,
+            )
 
     def _record_host_failure(self, hostname: str, reason: str) -> None:
         with self._lock:
@@ -460,6 +504,7 @@ class SafeHttpClient:
                 resolver=self.resolver,
             )
             with self._lock:
+                self.egress_checks_count += 1
                 open_reason = self._open_circuits.get(hostname)
             if open_reason is not None:
                 raise CircuitOpenError(hostname, open_reason)

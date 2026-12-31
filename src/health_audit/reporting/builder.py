@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from health_audit import APP_NAME, AUTHOR_NAME, AUTHOR_ORCID, ZENODO_DOI, __version__
+from health_audit import APP_NAME, AUTHOR_NAME, AUTHOR_ORCID, __version__, get_citation_identifier
 from health_audit.ingest.security import escape_html_strict
 from health_audit.manifest import sha256_bytes
 from health_audit.models import (
@@ -20,11 +20,12 @@ REPORT_CSP_HEADER = "default-src 'none'; style-src 'unsafe-inline'; img-src data
 
 
 def build_methods_citation(manifest: AuditManifest) -> str:
-    """Genera el párrafo listo para Métodos / Agradecimientos con versión, ORCID, DOI y run_id."""
+    """Genera el párrafo listo para Métodos / Agradecimientos con versión, ORCID, identificador y run_id."""
+    citation_ref = get_citation_identifier()
     return (
         f"El manuscrito fue sometido a verificación pre-revisión por pares con {APP_NAME} "
         f"v{__version__} (especificación v{manifest.spec_version}, autor: {AUTHOR_NAME}, "
-        f"ORCID: {AUTHOR_ORCID}, DOI Zenodo: {ZENODO_DOI}), ejecutado en modo {manifest.mode} "
+        f"ORCID: {AUTHOR_ORCID}, {citation_ref}), ejecutado en modo {manifest.mode} "
         f"(run_id: {manifest.run_id})."
     )
 
@@ -230,7 +231,7 @@ def render_html_report(
         "</section>\n"
         "<section class='card citation-box'>\n"
         "<h2>Citación obligatoria y párrafo listo para Métodos / Agradecimientos</h2>\n"
-        f"<p><strong>Cita breve:</strong> <code>Auditado con {esc(APP_NAME)} v{esc(__version__)} — DOI Zenodo: {esc(ZENODO_DOI)}</code></p>\n"
+        f"<p><strong>Cita breve:</strong> <code>Auditado con {esc(APP_NAME)} v{esc(__version__)} — {esc(get_citation_identifier())}</code></p>\n"
         f"<p><strong>Párrafo sugerido para Métodos/Agradecimientos:</strong> {esc(methods_citation)}</p>\n"
         "</section>\n"
         "</div>\n"
@@ -254,6 +255,11 @@ def write_audit_outputs(
     html_path = run_dir / "reporte_autor.html"
     html_path.write_bytes(html_bytes)
     manifest.output_files_sha256["reporte_autor.html"] = sha256_bytes(html_bytes)
+
+    # Registrar SEC-05 solo tras renderizar reporte_autor.html con escape estricto y cabecera CSP verificada
+    if REPORT_CSP_HEADER in html_content and "<script" not in html_content.lower():
+        manifest.rules_executed = sorted(set(manifest.rules_executed) | {"SEC-05"})
+        manifest.rules_passed = sorted(set(manifest.rules_passed) | {"SEC-05"})
 
     if diff is not None:
         diff_bytes = (

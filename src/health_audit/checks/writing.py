@@ -183,8 +183,8 @@ def run_writing_checks(
                     family=FamilyCode.RED.value,
                     layer="Capa 1",
                     certainty=Certainty.DET.value,
-                    maturity=Maturity.STABLE.value,
-                    severity=Severity.CRITICO.value,
+                    maturity=Maturity.EXPERIMENTAL.value,
+                    severity=Severity.ADVERTENCIA.value,
                     pattern_class=PatternClass.COMPATIBLE_CON_MANIPULACION_O_FABRICACION.value,
                     location=pkg.manuscript_name,
                     evidence=(
@@ -193,6 +193,7 @@ def run_writing_checks(
                     ),
                     normalized_target=f"red01:{phrase.lower()}",
                     evidence_fingerprint=phrase.lower(),
+                    human_review_required=True,
                 )
             )
     if not red01_hit:
@@ -200,7 +201,7 @@ def run_writing_checks(
 
     # --- RED-02: Restos de generación por IA sin editar (con excepción contextual LLM en v1.6.0) ---
     executed.append("RED-02")
-    red02_crit = False
+    red02_hit = False
     header_abstract_methods = "\n".join(
         anonymized_sections.get(k, "") for k in ("header", "abstract", "methods")
     )
@@ -218,7 +219,7 @@ def run_writing_checks(
                     family=FamilyCode.RED.value,
                     layer="Capa 1",
                     certainty=Certainty.DET.value,
-                    maturity=Maturity.STABLE.value,
+                    maturity=Maturity.EXPERIMENTAL.value,
                     severity=Severity.INFORMATIVO.value,
                     pattern_class=PatternClass.NEUTRO_INFORMATIVO.value,
                     location=pkg.manuscript_name,
@@ -231,7 +232,7 @@ def run_writing_checks(
                 )
             )
         else:
-            red02_crit = True
+            red02_hit = True
             ctx = body_text[max(0, m.start() - 30) : min(len(body_text), m.end() + 50)].strip()
             findings.append(
                 make_finding(
@@ -239,16 +240,17 @@ def run_writing_checks(
                     family=FamilyCode.RED.value,
                     layer="Capa 1",
                     certainty=Certainty.DET.value,
-                    maturity=Maturity.STABLE.value,
-                    severity=Severity.CRITICO.value,
+                    maturity=Maturity.EXPERIMENTAL.value,
+                    severity=Severity.ADVERTENCIA.value,
                     pattern_class=PatternClass.COMPATIBLE_CON_MANIPULACION_O_FABRICACION.value,
                     location=pkg.manuscript_name,
                     evidence=f"Resto de generación por IA sin editar ({label}): '{m.group(0)}'. Contexto: '{ctx}'.",
                     normalized_target=f"red02:{label}",
                     evidence_fingerprint=m.group(0).lower(),
+                    human_review_required=True,
                 )
             )
-    if not red02_crit:
+    if not red02_hit:
         passed.append("RED-02")
 
     # --- RED-03: Coherencia estructural contra guías CONSORT/PRISMA/STROBE/CARE/SANRA/AGREE II ---

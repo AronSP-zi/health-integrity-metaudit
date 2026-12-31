@@ -4,29 +4,37 @@
     {
       "name": "iclac_snapshot",
       "file": "iclac_snapshot.json",
-      "version": "13.0-core",
+      "version": "14.0-public-register",
+      "scope": "full-public-register",
+      "record_count": 608,
       "license": "ICLAC Open Attribution Terms",
       "source_url": "https://iclac.org/databases/cross-contaminations/",
-      "snapshot_date": "2026-12-01",
-      "sha256": "4909b828e324e17c777e6b337c3982cd554dc70bb6d4e2d78f790902eb4b6be2"
+      "snapshot_date": "2026-02-15",
+      "sha256": "5434be093b61c0ed7d9a47244c8a13bc6d44a4497ce954189fba5aed609de4e9"
     },
     {
       "name": "retraction_watch_snapshot",
       "file": "retraction_watch_snapshot.json",
-      "version": "2026.12-core",
+      "version": "2026.12-curated-seed",
+      "scope": "curated-seed",
+      "record_count": 6,
       "license": "Crossref Open Retraction Watch Terms",
       "source_url": "https://gitlab.com/crossref/retraction-watch-data",
-      "snapshot_date": "2026-12-01",
-      "sha256": "e84620ca144958e6b9e6998e3c4bafc7a8a89f3c399ec463cfbdda2f59c83340"
+      "snapshot_date": "2026-12-31",
+      "coverage_note": "Semilla curada offline; cobertura amplia de retractaciones disponible con --online vía Crossref/OpenAlex.",
+      "sha256": "3693409a66d3de7c75ce64394b3d99c01e7f5a6fb64d415c13e3f2009d26516a"
     },
     {
       "name": "tortured_phrases",
       "file": "tortured_phrases.json",
-      "version": "2026.12-core",
+      "version": "2026.12-curated-seed",
+      "scope": "curated-seed",
+      "record_count": 50,
       "license": "CC-BY 4.0",
       "source_url": "https://dbrech.irit.fr/pls/apex/f?p=9999:1",
-      "snapshot_date": "2026-12-01",
-      "sha256": "6d64e06da06ef837ba70cea48261102b6cac80887fe4451c6093733829fba8ee"
+      "snapshot_date": "2026-12-31",
+      "coverage_note": "Léxico curado de alta especificidad en ciencias de la salud (no exhaustivo).",
+      "sha256": "ff6d57eebf62d4d097feeec2016ad28d0d2521c9599cbb4efd00a2c91b6e249e"
     }
   ]
 }

@@ -111,5 +111,14 @@ def evaluate_gold_standard(cases: list[dict[str, Any]] | None = None) -> dict[st
 
 
 if __name__ == "__main__":
+    import sys
+
     summary = evaluate_gold_standard()
     print(json.dumps(summary, indent=2, ensure_ascii=False))
+    if summary["negative_false_critical_count"] > 0:
+        print(
+            f"[ERROR] Benchmark Gold Standard (suite sintética de CI) falló: "
+            f"{summary['negative_false_critical_count']} control(es) negativo(s) dispararon CRITICO STABLE.",
+            file=sys.stderr,
+        )
+        raise SystemExit(1)

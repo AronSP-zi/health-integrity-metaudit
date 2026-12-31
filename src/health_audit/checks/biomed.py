@@ -26,9 +26,11 @@ ICLAC_SNAPSHOT_PATH = get_resources_dir() / "iclac_snapshot.json"
 
 _SHORT_AMBIGUOUS_CELL_NAMES = {"KB", "WISH", "L-02", "LO2", "EJ-1"}
 _CELL_CONTEXT_RE = re.compile(
-    r"\b(?:cell(?:s|\s+line)?|cultured|ATCC|passage|STR\s+profil|in\s+vitro|c[eé]lulas?|l[ií]nea\s+celular|cultivo)\b",
+    r"\b(?:cell(?:s|\s+line)?|cultured|ATCC|DSMZ|ECACC|JCRB|passage|STR\s+profil|in\s+vitro|c[eé]lulas?|l[ií]nea\s+celular|cultivo)\b",
     re.IGNORECASE,
 )
+_NUMERIC_ONLY_RE = re.compile(r"^\d+(?:\.\d+)?$")
+_PURE_ALPHA_OR_SHORT_ACRONYM_RE = re.compile(r"^(?:[A-Za-z]{2,8}|[A-Z]{1,3}\d{1,2})$")
 
 _PRIMER_EXPLICIT_RE = re.compile(
     r"(?:5['′]\s*-\s*([A-Za-z]{6,80})\s*-\s*3['′]|"
@@ -42,6 +44,38 @@ _VALID_IUPAC_DNA_RNA = set("ACGTURYSWKMBDHVN")
 def _load_iclac_catalog() -> list[dict[str, Any]]:
     data = json.loads((get_resources_dir() / "iclac_snapshot.json").read_text(encoding="utf-8"))
     return list(data.get("cell_lines", []))
+
+
+def _match_iclac_term(term: str, body_text: str) -> str | None:
+    """Busca un término ICLAC con desambiguación estricta contra números, siglas clínicas y palabras comunes."""
+    esc = re.escape(term)
+    # 1. Nombres puramente numéricos (ej. '2008', '1483', '222') o acrónimos/palabras cortas ambiguas:
+    #    exigir frase explícita de línea celular adyacente (ej. 'KB cells', 'cell line 2008', 'células KB').
+    needs_direct_cell_phrase = (
+        bool(_NUMERIC_ONLY_RE.match(term))
+        or len(term) <= 3
+        or bool(_PURE_ALPHA_OR_SHORT_ACRONYM_RE.match(term))
+    )
+    if needs_direct_cell_phrase:
+        flags = re.IGNORECASE if _NUMERIC_ONLY_RE.match(term) else 0
+        direct_pat = re.compile(
+            rf"(?:\b(?:cell\s+lines?|cells|c[eé]lulas|l[ií]neas?\s+celulares?)\s+(?:\(\s*)?{esc}(?:\s*\))?(?![A-Za-z0-9\-])"
+            rf"|(?<![A-Za-z0-9\-]){esc}\s+(?:cell\s+lines?|cells|c[eé]lulas)\b)",
+            flags,
+        )
+        m = direct_pat.search(body_text)
+        return m.group(0) if m else None
+
+    # 2. Identificadores estructurados de líneas celulares (con guion/barra/espacio + dígitos, ej. MDA-MB-435, HEp-2, L-02)
+    flags = re.IGNORECASE if len(term) > 4 else 0
+    pat = re.compile(rf"(?<![A-Za-z0-9]){esc}(?![A-Za-z0-9])", flags)
+    for m in pat.finditer(body_text):
+        if len(term) <= 4 or term.upper() in _SHORT_AMBIGUOUS_CELL_NAMES:
+            ctx = body_text[max(0, m.start() - 80) : min(len(body_text), m.end() + 80)]
+            if not _CELL_CONTEXT_RE.search(ctx):
+                continue
+        return m.group(0)
+    return None
 
 
 def run_biomed_checks(
@@ -81,20 +115,20 @@ def run_biomed_checks(
         all_names = [canonical] + [str(a) for a in rec.get("aliases", [])]
         matched_term: str | None = None
         for term in all_names:
-            pat = re.compile(rf"(?<![A-Za-z0-9]){re.escape(term)}(?![A-Za-z0-9])", re.IGNORECASE if len(term) > 3 else 0)
-            m = pat.search(body_text)
-            if not m:
-                continue
-            # Exigir contexto celular para nombres cortos/ambiguos como "KB" o "WISH"
-            if term.upper() in _SHORT_AMBIGUOUS_CELL_NAMES:
-                ctx = body_text[max(0, m.start() - 80) : min(len(body_text), m.end() + 80)]
-                if not _CELL_CONTEXT_RE.search(ctx):
-                    continue
-            matched_term = m.group(0)
-            break
+            hit = _match_iclac_term(term, body_text)
+            if hit is not None:
+                matched_term = hit
+                break
 
         if matched_term is not None:
             bio01_hit = True
+            has_authentic_stock = bool(rec.get("authentic_stock_known", False))
+            severity = Severity.ADVERTENCIA.value if has_authentic_stock else Severity.CRITICO.value
+            table_note = (
+                "Tabla 2 — existen stocks auténticos conocidos; requiere verificación STR"
+                if has_authentic_stock
+                else "Tabla 1 — sin stock auténtico conocido"
+            )
             findings.append(
                 make_finding(
                     rule_id="BIO-01",
@@ -102,11 +136,11 @@ def run_biomed_checks(
                     layer="Capas 1 y 3",
                     certainty=Certainty.DET.value,
                     maturity=Maturity.STABLE.value,
-                    severity=Severity.CRITICO.value,
+                    severity=severity,
                     pattern_class=PatternClass.FALLO_METODOLOGICO_O_REPORTE.value,
                     location=pkg.manuscript_name,
                     evidence=(
-                        f"Línea celular registrada como mal identificada/contaminada en ICLAC ({rec['iclac_id']}): "
+                        f"Línea celular registrada como mal identificada/contaminada en ICLAC ({rec['iclac_id']}, {table_note}): "
                         f"'{matched_term}' (origen declarado: {rec['claimed_origin']}; origen real conocido: {rec['authentic_origin']})."
                     ),
                     normalized_target=f"bio01:iclac:{canonical}",

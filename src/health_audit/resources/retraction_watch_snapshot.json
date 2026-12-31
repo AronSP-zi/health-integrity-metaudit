@@ -1,9 +1,13 @@
 {
   "metadata": {
-    "source": "Retraction Watch Open Dataset via Crossref",
-    "version": "2026.12-core",
-    "snapshot_date": "2026-12-01",
-    "license": "Crossref Open Retraction Watch Terms"
+    "source": "Retraction Watch Open Dataset via Crossref (offline curated seed)",
+    "source_url": "https://gitlab.com/crossref/retraction-watch-data",
+    "version": "2026.12-curated-seed",
+    "scope": "curated-seed",
+    "snapshot_date": "2026-12-31",
+    "record_count": 6,
+    "license": "Crossref Open Retraction Watch Terms",
+    "coverage_note": "Semilla curada offline con retractaciones biomédicas reales de alto impacto (sin registros sintéticos). No representa el volcado completo de Retraction Watch; ejecute con --online para verificación amplia de retractaciones vía Crossref/OpenAlex."
   },
   "records": [
     {
@@ -14,6 +18,24 @@
       "retraction_date": "2010-02-02",
       "status": "RETRACTED",
       "reason": "Falsification/Fabrication of Data; Ethical Violations by Author; Misconduct by Author"
+    },
+    {
+      "doi": "10.1126/science.1112286",
+      "title": "Patient-Specific Embryonic Stem Cells Derived from Human SCNT Blastocysts",
+      "first_author": "Hwang",
+      "year": 2005,
+      "retraction_date": "2006-01-20",
+      "status": "RETRACTED",
+      "reason": "Falsification/Fabrication of Data; Duplication of Image"
+    },
+    {
+      "doi": "10.1038/nature04533",
+      "title": "A specific amyloid-beta protein assembly in the brain impairs memory",
+      "first_author": "Lesne",
+      "year": 2006,
+      "retraction_date": "2024-06-24",
+      "status": "RETRACTED",
+      "reason": "Manipulation of Images; Concerns/Issues About Image"
     },
     {
       "doi": "10.1016/s0140-6736(20)31180-6",
@@ -41,24 +63,6 @@
       "retraction_date": "2024-12-17",
       "status": "RETRACTED",
       "reason": "Ethical Violations; Concerns/Issues About Data and Methodology"
-    },
-    {
-      "doi": "10.1126/science.1112286",
-      "title": "Patient-Specific Embryonic Stem Cells Derived from Human SCNT Blastocysts",
-      "first_author": "Hwang",
-      "year": 2005,
-      "retraction_date": "2006-01-20",
-      "status": "RETRACTED",
-      "reason": "Falsification/Fabrication of Data; Duplication of Image"
-    },
-    {
-      "doi": "10.1001/jama.2013.281053",
-      "title": "Synthetic Retracted Clinical Trial Example for Validation",
-      "first_author": "Fabricator",
-      "year": 2013,
-      "retraction_date": "2018-05-15",
-      "status": "RETRACTED",
-      "reason": "Falsification/Fabrication of Data; Statistical Anomalies"
     }
   ]
 }

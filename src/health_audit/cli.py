@@ -119,7 +119,8 @@ def run_audit(
         transport=http_transport,
     )
 
-    with EphemeralWorkspace() as tmp_dir:
+    workspace = EphemeralWorkspace()
+    with workspace as tmp_dir:
         pkg = load_package(
             input_path,
             config=config,
@@ -138,10 +139,10 @@ def run_audit(
             flags=flags,
         )
 
-        # SEC-01 y SEC-04 sobre documento cargado
+        # SEC-01 y SEC-04 sobre documento cargado (SEC-02, SEC-03 y SEC-05 se registran solo al verificarse)
         all_findings: list[Finding] = []
-        rules_executed: list[str] = ["SEC-01", "SEC-02", "SEC-03", "SEC-04", "SEC-05"]
-        rules_passed: list[str] = ["SEC-02", "SEC-03", "SEC-05"]
+        rules_executed: list[str] = ["SEC-01", "SEC-04"]
+        rules_passed: list[str] = []
         rules_not_applicable: list[str] = []
         rules_not_verified: list[RuleNotVerified] = []
 
@@ -325,76 +326,108 @@ def run_audit(
         if inputs_unchanged:
             rules_passed.extend(["META-01", "META-02", "META-03", "META-04"])
 
-        ordered_findings = sort_findings(all_findings)
-        clean_executed, clean_passed, clean_na, clean_nv = reconcile_disjoint_rule_sets(
-            findings=ordered_findings,
-            rules_executed=rules_executed,
-            rules_passed=rules_passed,
-            rules_not_applicable=rules_not_applicable,
-            rules_not_verified=rules_not_verified,
+    # SEC-03: Verificar efectivamente que el directorio temporal 0700 fue creado y eliminado al salir del contexto
+    if workspace.created_0700 and workspace.cleaned_up and workspace.path is not None and not workspace.path.exists():
+        rules_executed.append("SEC-03")
+        rules_passed.append("SEC-03")
+    else:
+        rules_not_verified.append(
+            RuleNotVerified(
+                "SEC-03",
+                "WORKSPACE_EFIMERO_NO_VERIFICADO",
+                "No se pudo verificar el ciclo completo de creación 0700 y limpieza del directorio temporal.",
+            )
         )
 
-        triage = compute_triage(ordered_findings)
-        exit_code = TRIAGE_EXIT_CODES[triage]
-
-        counts_sev = {
-            Severity.CRITICO.value: sum(1 for f in ordered_findings if f.severity == Severity.CRITICO.value),
-            Severity.ADVERTENCIA.value: sum(1 for f in ordered_findings if f.severity == Severity.ADVERTENCIA.value),
-            Severity.INFORMATIVO.value: sum(1 for f in ordered_findings if f.severity == Severity.INFORMATIVO.value),
-        }
-        counts_pat = {
-            p.value: sum(1 for f in ordered_findings if f.pattern_class == p.value)
-            for p in PatternClass
-        }
-
-        manifest = AuditManifest(
-            run_id=run_id,
-            spec_version=SPEC_VERSION,
-            app_version=__version__,
-            mode=mode,
-            detected_design=design,
-            detected_language=pkg.language,
-            triage_level=triage,
-            exit_code=exit_code,
-            environment=collect_environment_metadata(fixed_timestamp=fixed_timestamp),
-            config_sha256=config_sha256,
-            catalog_manifest_sha256=catalog_manifest_sha256,
-            catalog_versions=catalog_versions,
-            endpoints_queried=sorted(http_client.endpoints_queried),
-            input_files_sha256_pre=pre_hashes,
-            input_files_sha256_post=post_hashes,
-            meta_04_inputs_unchanged=inputs_unchanged,
-            output_files_sha256={},
-            rules_executed=clean_executed,
-            rules_passed=clean_passed,
-            rules_not_applicable=clean_na,
-            rules_not_verified=[
-                nv.to_dict()
-                for nv in sorted(
-                    clean_nv,
-                    key=lambda x: (x.rule_id, x.reason_code, x.detail),
+    # SEC-02: Registrar solo si la política de egreso se ejerció/verificó efectivamente
+    if not online:
+        if not http_client.online and len(http_client.endpoints_queried) == 0:
+            rules_executed.append("SEC-02")
+            rules_passed.append("SEC-02")
+    else:
+        if http_client.egress_checks_count > 0:
+            rules_executed.append("SEC-02")
+            rules_passed.append("SEC-02")
+        else:
+            rules_not_verified.append(
+                RuleNotVerified(
+                    "SEC-02",
+                    "SIN_CONSULTAS_HTTP_EXTERNAS",
+                    "Modo --online activo, pero no se ejecutaron consultas HTTP externas en esta auditoría.",
                 )
-            ],
-            appraisal_prefill=[s.to_dict() for s in appraisal_results],
-            counts_by_severity=counts_sev,
-            counts_by_pattern_class=counts_pat,
-            findings=[f.to_dict() for f in ordered_findings],
-        )
+            )
 
-        # META-05: Resubmission diff si se provee --previous-manifest
-        diff: ResubmissionDiff | None = None
-        if previous_manifest_path is not None:
-            prev_data = json.loads(previous_manifest_path.read_text(encoding="utf-8"))
-            diff = compute_resubmission_diff(prev_data, manifest.to_dict())
-            manifest.rules_executed = sorted(set(manifest.rules_executed + ["META-05"]))
-            manifest.rules_passed = sorted(set(manifest.rules_passed + ["META-05"]))
+    ordered_findings = sort_findings(all_findings)
+    clean_executed, clean_passed, clean_na, clean_nv = reconcile_disjoint_rule_sets(
+        findings=ordered_findings,
+        rules_executed=rules_executed,
+        rules_passed=rules_passed,
+        rules_not_applicable=rules_not_applicable,
+        rules_not_verified=rules_not_verified,
+    )
 
-        run_dir = write_audit_outputs(out_root=out_dir, manifest=manifest, diff=diff)
+    triage = compute_triage(ordered_findings)
+    exit_code = TRIAGE_EXIT_CODES[triage]
 
-        if generate_email_draft:
-            write_or_send_email(manifest_dict=manifest.to_dict(), out_dir=run_dir, send=False)
+    counts_sev = {
+        Severity.CRITICO.value: sum(1 for f in ordered_findings if f.severity == Severity.CRITICO.value),
+        Severity.ADVERTENCIA.value: sum(1 for f in ordered_findings if f.severity == Severity.ADVERTENCIA.value),
+        Severity.INFORMATIVO.value: sum(1 for f in ordered_findings if f.severity == Severity.INFORMATIVO.value),
+    }
+    counts_pat = {
+        p.value: sum(1 for f in ordered_findings if f.pattern_class == p.value)
+        for p in PatternClass
+    }
 
-        return manifest, run_dir
+    manifest = AuditManifest(
+        run_id=run_id,
+        spec_version=SPEC_VERSION,
+        app_version=__version__,
+        mode=mode,
+        detected_design=design,
+        detected_language=pkg.language,
+        triage_level=triage,
+        exit_code=exit_code,
+        environment=collect_environment_metadata(fixed_timestamp=fixed_timestamp),
+        config_sha256=config_sha256,
+        catalog_manifest_sha256=catalog_manifest_sha256,
+        catalog_versions=catalog_versions,
+        endpoints_queried=sorted(http_client.endpoints_queried),
+        input_files_sha256_pre=pre_hashes,
+        input_files_sha256_post=post_hashes,
+        meta_04_inputs_unchanged=inputs_unchanged,
+        output_files_sha256={},
+        rules_executed=clean_executed,
+        rules_passed=clean_passed,
+        rules_not_applicable=clean_na,
+        rules_not_verified=[
+            nv.to_dict()
+            for nv in sorted(
+                clean_nv,
+                key=lambda x: (x.rule_id, x.reason_code, x.detail),
+            )
+        ],
+        appraisal_prefill=[s.to_dict() for s in appraisal_results],
+        counts_by_severity=counts_sev,
+        counts_by_pattern_class=counts_pat,
+        findings=[f.to_dict() for f in ordered_findings],
+    )
+
+    # META-05: Resubmission diff si se provee --previous-manifest
+    diff: ResubmissionDiff | None = None
+    if previous_manifest_path is not None:
+        prev_data = json.loads(previous_manifest_path.read_text(encoding="utf-8"))
+        diff = compute_resubmission_diff(prev_data, manifest.to_dict())
+        manifest.rules_executed = sorted(set(manifest.rules_executed + ["META-05"]))
+        manifest.rules_passed = sorted(set(manifest.rules_passed + ["META-05"]))
+
+    # SEC-05 se verifica y registra dentro de write_audit_outputs tras renderizar reporte_autor.html
+    run_dir = write_audit_outputs(out_root=out_dir, manifest=manifest, diff=diff)
+
+    if generate_email_draft:
+        write_or_send_email(manifest_dict=manifest.to_dict(), out_dir=run_dir, send=False)
+
+    return manifest, run_dir
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -416,7 +449,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_run.add_argument("--verify-citations-fulltext", action="store_true", default=False, help="Scraping ético OA (requiere --online).")
     p_run.add_argument("--enable-heuristics", action="store_true", default=False, help="Activa reglas heurísticas opcionales (META-02).")
-    p_run.add_argument("--run-sandbox", action="store_true", default=False, help="Ejecución sandbox opt-in (REP-05).")
+    p_run.add_argument(
+        "--run-sandbox",
+        action="store_true",
+        default=False,
+        help="Ejecución acotada best-effort opt-in sin aislamiento de SO; use contenedor/VM para código no confiable (REP-05).",
+    )
     p_run.add_argument(
         "--appraisal-scale",
         choices=["auto", "jbi", "mqs", "rob2", "amstar2", "nos", "sanra", "care", "agree2", "none"],
