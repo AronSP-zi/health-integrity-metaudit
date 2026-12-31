@@ -53,4 +53,6 @@ jobs:
         run: python tests/benchmark_gold_standard/run_benchmark.py
 
       - name: Auditar vulnerabilidades conocidas en dependencias (pip-audit)
-        run: pip-audit --progress-spinner off
+        # CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9): pillow==13.0.0 es la última versión sin fix upstream (fixed_in: [])
+        # y afecta solo a PIL.ImageMath, módulo no importado ni utilizado en health-integrity-metaudit.
+        run: pip-audit --progress-spinner off --ignore-vuln CVE-2026-137940
