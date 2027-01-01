@@ -38,10 +38,13 @@ def run_pwa_audit(
     enable_heuristics: bool = False,
     fixed_timestamp: str | None = None,
     max_size_mb: int = 50,
+    rw_index_bytes: bytes | None = None,
 ) -> dict[str, Any]:
     """Ejecuta el perfil PWA-Core 100 % local sobre archivos en memoria (zero-upload).
 
     - Fuerza `profile="pwa-core"`, `online=False`, `prefer_pypdf=True`, sin OpenCV ni sandbox.
+    - Si se provee `rw_index_bytes` (p. ej. `rw_index.json.gz` servido por GitHub Pages), carga
+      el índice ampliado de Retraction Watch en un workspace efímero separado (fallback seguro si falta).
     - Marca explícitamente en `rules_not_verified` las reglas exclusivas de `Desktop-Full`
       (`IMG-02`, `IMG-03`, `IMG-07`, `CLM-02a`/`CLM-02b` / `--verify-citations-fulltext`, `REP-05`).
     """
@@ -55,7 +58,11 @@ def run_pwa_audit(
             f"El paquete cargado ({total_bytes / (1024 * 1024):.1f} MB) excede el límite de {max_size_mb} MB.",
         )
 
-    with EphemeralWorkspace(prefix="pwa_in_") as in_dir, EphemeralWorkspace(prefix="pwa_out_") as out_dir:
+    with (
+        EphemeralWorkspace(prefix="pwa_in_") as in_dir,
+        EphemeralWorkspace(prefix="pwa_out_") as out_dir,
+        EphemeralWorkspace(prefix="pwa_rw_") as rw_dir,
+    ):
         written_paths: list[Path] = []
         used_names: set[str] = set()
         for raw_name in sorted(files.keys()):
@@ -71,6 +78,13 @@ def run_pwa_audit(
             dest = in_dir / safe_name
             dest.write_bytes(bytes(files[raw_name]))
             written_paths.append(dest)
+
+        rw_index_path: Path | None = None
+        if rw_index_bytes:
+            raw_rw = bytes(rw_index_bytes)
+            rw_filename = "rw_index.json.gz" if raw_rw[:2] == b"\x1f\x8b" else "rw_index.json"
+            rw_index_path = rw_dir / rw_filename
+            rw_index_path.write_bytes(raw_rw)
 
         input_target = written_paths[0] if len(written_paths) == 1 else in_dir
 
@@ -88,6 +102,7 @@ def run_pwa_audit(
             max_size_mb=max_size_mb,
             prefer_pypdf=True,
             profile="pwa-core",
+            rw_index_path=rw_index_path,
         )
 
         report_html = (run_dir / "reporte_autor.html").read_text(encoding="utf-8")
@@ -112,6 +127,7 @@ def run_pwa_audit_json(
     appraisal_scale: str = "auto",
     enable_heuristics: bool = False,
     fixed_timestamp: str | None = None,
+    rw_index_bytes: bytes | None = None,
 ) -> str:
     """Wrapper para Pyodide que devuelve la respuesta serializada en JSON UTF-8."""
     result = run_pwa_audit(
@@ -120,5 +136,6 @@ def run_pwa_audit_json(
         appraisal_scale=appraisal_scale,
         enable_heuristics=enable_heuristics,
         fixed_timestamp=fixed_timestamp,
+        rw_index_bytes=rw_index_bytes,
     )
     return json.dumps(result, ensure_ascii=False)

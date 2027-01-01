@@ -1,6 +1,6 @@
 "use strict";
 
-const CACHE_NAME = "health-integrity-metaudit-pwa-v1.0.2";
+const CACHE_NAME = "health-integrity-metaudit-pwa-v1.0.3";
 const APP_SHELL_ASSETS = [
   "./",
   "./index.html",
@@ -40,8 +40,8 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Nunca interferir con el manifiesto de wheels ni con los paquetes .whl servidos desde GitHub Pages
-  if (url.pathname.includes("/wheels/")) {
+  // Nunca interferir con los paquetes .whl ni con el índice Retraction Watch en /data/
+  if (url.pathname.includes("/wheels/") || url.pathname.includes("/data/")) {
     return;
   }
 

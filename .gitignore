@@ -12,6 +12,7 @@ dist/
 .ruff_cache/
 .mypy_cache/
 web_pwa/wheels/*.whl
+web_pwa/data/
 
 # Secretos, credenciales y archivos locales del sistema
 .env

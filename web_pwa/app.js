@@ -5,8 +5,38 @@ const PYODIDE_SCRIPT_URL = `${PYODIDE_INDEX_URL}pyodide.js`;
 
 let pyodideInstance = null;
 let pyodideInitPromise = null;
+let rwIndexBytes = null;
+let rwIndexMeta = null;
 let selectedFiles = [];
 let lastAuditResult = null;
+
+async function fetchOptionalRwIndex() {
+  if (rwIndexBytes) return rwIndexBytes;
+  try {
+    const gzUrl = new URL("./data/rw_index.json.gz", window.location.href).href;
+    const resp = await fetch(gzUrl, { cache: "no-store" });
+    if (!resp.ok) {
+      return null;
+    }
+    const bytes = new Uint8Array(await resp.arrayBuffer());
+    if (bytes.length > 0) {
+      rwIndexBytes = bytes;
+    }
+    try {
+      const metaUrl = new URL("./data/rw_index_meta.json", window.location.href).href;
+      const metaResp = await fetch(metaUrl, { cache: "no-store" });
+      if (metaResp.ok) {
+        rwIndexMeta = await metaResp.json();
+      }
+    } catch (_) {
+      // Metadatos informativos opcionales
+    }
+    return rwIndexBytes;
+  } catch (_) {
+    // Fallback seguro a la semilla offline empaquetada en el wheel
+    return null;
+  }
+}
 
 const el = {
   engineStatus: document.getElementById("engine-status"),
@@ -170,8 +200,18 @@ from health_audit.pwa_runner import run_pwa_audit_json
       pyodide.globals.delete("_WHEEL_BLOBS");
     }
 
+    setStatus("Cargando índice local de Retraction Watch (si disponible)...", "loading");
+    await fetchOptionalRwIndex();
+
     pyodideInstance = pyodide;
-    setStatus("Motor PWA-Core (WASM) listo — 100 % local", "ready");
+    if (rwIndexBytes && rwIndexMeta && rwIndexMeta.unique_dois) {
+      setStatus(
+        `Motor PWA-Core (WASM) listo — Retraction Watch ${rwIndexMeta.snapshot_date || ""} (${rwIndexMeta.unique_dois} DOIs)`,
+        "ready"
+      );
+    } else {
+      setStatus("Motor PWA-Core (WASM) listo — 100 % local", "ready");
+    }
     return pyodide;
   })().catch((err) => {
     pyodideInitPromise = null;
@@ -333,14 +373,17 @@ async function runLocalAudit() {
     pyodide.globals.set("_PWA_LANG", el.optLang.value);
     pyodide.globals.set("_PWA_APPRAISAL", el.optAppraisal.value);
     pyodide.globals.set("_PWA_HEURISTICS", Boolean(el.optHeuristics.checked));
+    pyodide.globals.set("_PWA_RW_INDEX_BYTES", rwIndexBytes);
 
     const jsonOutput = await pyodide.runPythonAsync(`
 _py_files = {str(k): bytes(v.to_py()) for k, v in _PWA_FILES.items()}
+_rw_bytes = bytes(_PWA_RW_INDEX_BYTES.to_py()) if _PWA_RW_INDEX_BYTES is not None else None
 run_pwa_audit_json(
     _py_files,
     lang=str(_PWA_LANG),
     appraisal_scale=str(_PWA_APPRAISAL),
     enable_heuristics=bool(_PWA_HEURISTICS),
+    rw_index_bytes=_rw_bytes,
 )
 `);
 

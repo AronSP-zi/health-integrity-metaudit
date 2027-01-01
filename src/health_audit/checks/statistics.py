@@ -408,7 +408,7 @@ def run_statistical_checks(
     design: str,
     config: dict[str, Any],
 ) -> tuple[list[Finding], list[str], list[str], list[str], list[RuleNotVerified]]:
-    """Ejecuta NUM-01..08, PSI-01 y SYN-01..02 respetando matriz de aplicabilidad."""
+    """Ejecuta NUM-01..09, PSI-01 y SYN-01..02 respetando matriz de aplicabilidad."""
     findings: list[Finding] = []
     executed: list[str] = []
     passed: list[str] = []
@@ -416,7 +416,10 @@ def run_statistical_checks(
     not_verified: list[RuleNotVerified] = []
 
     if pkg.is_scanned_pdf:
-        for rid in ("NUM-01", "NUM-02", "NUM-03", "NUM-04", "NUM-05", "NUM-06", "NUM-07", "NUM-08", "PSI-01", "SYN-01", "SYN-02"):
+        for rid in (
+            "NUM-01", "NUM-02", "NUM-03", "NUM-04", "NUM-05",
+            "NUM-06", "NUM-07", "NUM-08", "NUM-09", "PSI-01", "SYN-01", "SYN-02",
+        ):
             not_verified.append(RuleNotVerified(rid, "PDF_SIN_CAPA_TEXTO_OCR_REQUERIDO", "Sin capa de texto."))
         return findings, executed, passed, not_applicable, not_verified
 
@@ -426,7 +429,7 @@ def run_statistical_checks(
 
     app_num = is_rule_applicable(design, "NUM", config)
     if app_num == "NA":
-        not_applicable.extend(["NUM-01", "NUM-02", "NUM-03", "NUM-04", "NUM-05", "NUM-06", "NUM-07", "NUM-08"])
+        not_applicable.extend(["NUM-01", "NUM-02", "NUM-03", "NUM-04", "NUM-05", "NUM-06", "NUM-07", "NUM-08", "NUM-09"])
     else:
         # --- NUM-01 (GRIM) y NUM-02 (GRIMMER) ---
         executed.extend(["NUM-01", "NUM-02"])
@@ -865,6 +868,16 @@ def run_statistical_checks(
         else:
             passed.append("NUM-08")
 
+        # --- NUM-09: Secuencias numéricas duplicadas en bloques distintos (EXPERIMENTAL) ---
+        executed.append("NUM-09")
+        body_paragraphs_text = "\n\n".join(
+            v for k, v in anonymized_sections.items() if k != "references" and v.strip()
+        )
+        num09_findings = detect_duplicate_numeric_sequences(pkg, body_paragraphs_text)
+        findings.extend(num09_findings)
+        if not num09_findings:
+            passed.append("NUM-09")
+
     # --- PSI-01: Confiabilidad muestral (Cronbach alpha / McDonald omega) ---
     app_psi = is_rule_applicable(design, "PSI-01", config)
     uses_psychometric_scale = bool(
@@ -1101,3 +1114,249 @@ def _run_num06_carlisle_and_digits(
                 )
 
     return out
+
+
+# ---------------------------------------------------------------------------
+# NUM-09 — Secuencias numéricas duplicadas en párrafos o bloques tabulares distintos
+# ---------------------------------------------------------------------------
+
+_NUM09_NOISE_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"https?://\S+", re.IGNORECASE),
+    re.compile(r"\b10\.\d{4,9}/\S+", re.IGNORECASE),
+    re.compile(r"\b\d{4}-\d{4}-\d{4}-\d{3}[\dX]\b"),
+    re.compile(r"\b(?:19|20)\d{2}-\d{2}-\d{2}\b"),
+    re.compile(r"\bv?\d+\.\d+\.\d+(?:\.\d+)?\b", re.IGNORECASE),
+    re.compile(r"\[\s*\d+(?:\s*[,;–\-]\s*\d+)*\s*\]"),
+    re.compile(r"\(\s*\d+(?:\s*[,;–\-]\s*\d+){2,}\s*\)"),
+    re.compile(r"\b(?:pp?\.|pages?|p[aá]gs?\.?)\s*\d+(?:\s*[–\-]\s*\d+)?\b", re.IGNORECASE),
+)
+
+_NUM09_TOKEN_RE = re.compile(
+    r"(?<![A-Za-z0-9_/.])([+-]?\d+(?:,\d{3})*(?:[.,]\d+)?)(?![A-Za-z0-9_/.])"
+)
+_THOUSANDS_INT_RE = re.compile(r"^[+-]?\d{1,3}(?:,\d{3})+$")
+
+_STANDARD_BOILERPLATE_NUMBERS: frozenset[float] = frozenset(
+    {
+        0.0, 0.001, 0.005, 0.01, 0.05, 0.1, 0.2, 0.25, 0.5, 0.75,
+        0.9, 0.95, 0.99, 1.0, 5.0, 10.0, 25.0, 50.0, 75.0, 90.0, 95.0, 99.0, 100.0,
+    }
+)
+
+
+def _strip_num09_noise(text: str) -> str:
+    cleaned = text.replace("\u2212", "-").replace("\u00a0", " ")
+    for pat in _NUM09_NOISE_PATTERNS:
+        cleaned = pat.sub(" ", cleaned)
+    return cleaned
+
+
+def _extract_num09_tokens(text: str) -> list[tuple[str, float, bool]]:
+    """Extrae tokens numéricos normalizados (clave, float, tiene_decimal) filtrando años 1900–2030."""
+    cleaned = _strip_num09_noise(text)
+    tokens: list[tuple[str, float, bool]] = []
+    for m in _NUM09_TOKEN_RE.finditer(cleaned):
+        raw = m.group(1)
+        if _THOUSANDS_INT_RE.match(raw):
+            norm = raw.replace(",", "")
+            has_decimal = False
+        elif "," in raw and "." not in raw:
+            norm = raw.replace(",", ".")
+            has_decimal = True
+        else:
+            norm = raw.replace(",", "")
+            has_decimal = "." in norm
+        try:
+            val = float(norm)
+        except ValueError:
+            continue
+        if not math.isfinite(val):
+            continue
+        if not has_decimal and 1900.0 <= val <= 2030.0:
+            continue
+        canon = norm.lstrip("+")
+        tokens.append((canon, val, has_decimal))
+    return tokens
+
+
+def _is_nontrivial_num09_window(window: list[tuple[str, float, bool]], min_window: int) -> bool:
+    if len(window) < min_window:
+        return False
+    # Exigir al menos 3 números con decimales explícitos (descarta listas de enteros/índices)
+    decimal_count = sum(1 for _, _, is_dec in window if is_dec)
+    if decimal_count < 3:
+        return False
+    vals = [v for _, v, _ in window]
+    if len(set(vals)) < 3:
+        return False
+    # Filtrar progresiones aritméticas/monótonas triviales (ej. 1, 2, 3, 4, 5 o 0.1, 0.2, 0.3, 0.4, 0.5)
+    diffs = [vals[i + 1] - vals[i] for i in range(len(vals) - 1)]
+    if diffs and (max(diffs) - min(diffs)) <= 1e-6:
+        return False
+    # Filtrar escalas/rejillas estrictamente monótonas de pasos gruesos (ej. 0.1, 0.2, 0.3, 0.5, 1, 2)
+    strictly_mono = all(d > 0 for d in diffs) or all(d < 0 for d in diffs)
+    if strictly_mono and all(abs(v * 20.0 - round(v * 20.0)) <= 1e-6 for v in vals):
+        return False
+    # Filtrar secuencias compuestas exclusivamente por umbrales/percentiles estándar repetidos
+    if all(v in _STANDARD_BOILERPLATE_NUMBERS for v in vals):
+        return False
+    return True
+
+
+def _normalize_block_text(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip().lower()
+
+
+def _snippet(text: str, limit: int = 180) -> str:
+    flat = re.sub(r"\s+", " ", text).strip()
+    return flat if len(flat) <= limit else flat[: limit - 1].rstrip() + "…"
+
+
+def _find_duplicate_windows_in_pool(
+    blocks: list[tuple[str, str, list[tuple[str, float, bool]]]],
+    *,
+    min_window: int,
+) -> list[tuple[str, str, str, str, tuple[str, ...]]]:
+    """Localiza ventanas numéricas >= min_window repetidas entre bloques distintos de un mismo pool."""
+    # Índice determinista: k-grama -> lista ordenada de (block_idx, token_offset)
+    kgram_index: dict[tuple[str, ...], list[tuple[int, int]]] = {}
+    for b_idx, (_, _, tokens) in enumerate(blocks):
+        if len(tokens) < min_window:
+            continue
+        for i in range(len(tokens) - min_window + 1):
+            win = tokens[i : i + min_window]
+            if not _is_nontrivial_num09_window(win, min_window):
+                continue
+            key = tuple(tok[0] for tok in win)
+            kgram_index.setdefault(key, []).append((b_idx, i))
+
+    best_by_pair: dict[tuple[int, int], tuple[int, tuple[str, ...]]] = {}
+    for key in sorted(kgram_index.keys()):
+        occs = kgram_index[key]
+        if len(occs) < 2:
+            continue
+        for idx_a in range(len(occs)):
+            b_a, pos_a = occs[idx_a]
+            for idx_b in range(idx_a + 1, len(occs)):
+                b_b, pos_b = occs[idx_b]
+                if b_a == b_b:
+                    continue
+                pair = (min(b_a, b_b), max(b_a, b_b))
+                toks_a = blocks[b_a][2]
+                toks_b = blocks[b_b][2]
+                # Extender de forma maximal el tramo coincidente desde (pos_a, pos_b)
+                length = min_window
+                while (
+                    pos_a + length < len(toks_a)
+                    and pos_b + length < len(toks_b)
+                    and toks_a[pos_a + length][0] == toks_b[pos_b + length][0]
+                ):
+                    length += 1
+                ext_win = toks_a[pos_a : pos_a + length]
+                if not _is_nontrivial_num09_window(ext_win, min_window):
+                    continue
+                ext_keys = tuple(tok[0] for tok in ext_win)
+                prev = best_by_pair.get(pair)
+                if prev is None or length > prev[0] or (length == prev[0] and ext_keys < prev[1]):
+                    best_by_pair[pair] = (length, ext_keys)
+
+    results: list[tuple[str, str, str, str, tuple[str, ...]]] = []
+    for (b_a, b_b) in sorted(best_by_pair.keys()):
+        _, seq_keys = best_by_pair[(b_a, b_b)]
+        label_a, raw_a, _ = blocks[b_a]
+        label_b, raw_b, _ = blocks[b_b]
+        results.append((label_a, raw_a, label_b, raw_b, seq_keys))
+    return results
+
+
+def detect_duplicate_numeric_sequences(
+    pkg: LoadedPackage,
+    body_text: str,
+    *,
+    min_window: int = 5,
+    max_findings: int = 10,
+) -> list[Finding]:
+    """Detecta secuencias de >= 5 números reales con decimales repetidas en bloques distintos (NUM-09)."""
+    text_blocks: list[tuple[str, str, list[tuple[str, float, bool]]]] = []
+    for idx, para in enumerate(re.split(r"\n\s*\n+", body_text or ""), start=1):
+        stripped = para.strip()
+        if len(stripped) < 12:
+            continue
+        toks = _extract_num09_tokens(stripped)
+        if len(toks) >= min_window:
+            text_blocks.append((f"Párrafo #{idx}", stripped, toks))
+
+    table_blocks: list[tuple[str, str, list[tuple[str, float, bool]]]] = []
+    for t_idx, tbl in enumerate(pkg.manuscript_tables, start=1):
+        cap = tbl.caption.strip() if tbl.caption else f"Tabla #{t_idx}"
+        row_blocks_added = 0
+        for r_idx, row in enumerate(tbl.rows, start=1):
+            row_txt = " | ".join(c.strip() for c in row if c.strip())
+            if not row_txt:
+                continue
+            toks = _extract_num09_tokens(row_txt)
+            if len(toks) >= min_window:
+                table_blocks.append((f"{cap} (fila {r_idx})", row_txt, toks))
+                row_blocks_added += 1
+        if row_blocks_added == 0 and tbl.rows:
+            whole_txt = " ; ".join(
+                " | ".join(c.strip() for c in row if c.strip())
+                for row in tbl.rows
+                if any(c.strip() for c in row)
+            )
+            toks = _extract_num09_tokens(whole_txt)
+            if len(toks) >= min_window:
+                table_blocks.append((cap, whole_txt, toks))
+
+    matches: list[tuple[str, str, str, str, tuple[str, ...]]] = []
+    matches.extend(_find_duplicate_windows_in_pool(text_blocks, min_window=min_window))
+    matches.extend(_find_duplicate_windows_in_pool(table_blocks, min_window=min_window))
+
+    # Si alguna tabla no está ya contenida textualmente en body_text (ej. DOCX), cruzar bloques de texto y tabla
+    body_norm = _normalize_block_text(body_text or "")
+    extra_table_blocks = [
+        tb for tb in table_blocks
+        if _normalize_block_text(tb[1]) and _normalize_block_text(tb[1]) not in body_norm
+    ]
+    if text_blocks and extra_table_blocks:
+        combined = text_blocks + extra_table_blocks
+        n_text = len(text_blocks)
+        for label_a, raw_a, label_b, raw_b, seq_keys in _find_duplicate_windows_in_pool(combined, min_window=min_window):
+            is_a_text = any(tb[0] == label_a and tb[1] == raw_a for tb in text_blocks[:n_text])
+            is_b_extra = any(tb[0] == label_b and tb[1] == raw_b for tb in extra_table_blocks)
+            if is_a_text and is_b_extra:
+                matches.append((label_a, raw_a, label_b, raw_b, seq_keys))
+
+    findings: list[Finding] = []
+    seen_seqs: set[tuple[str, str, tuple[str, ...]]] = set()
+    for label_a, raw_a, label_b, raw_b, seq_keys in matches:
+        dedup_key = (label_a, label_b, seq_keys)
+        if dedup_key in seen_seqs:
+            continue
+        seen_seqs.add(dedup_key)
+        seq_str = ", ".join(seq_keys)
+        findings.append(
+            make_finding(
+                rule_id="NUM-09",
+                family=FamilyCode.NUM.value,
+                layer="Capa 1",
+                certainty=Certainty.DET.value,
+                maturity=Maturity.EXPERIMENTAL.value,
+                severity=Severity.ADVERTENCIA.value,
+                pattern_class=PatternClass.FALLO_METODOLOGICO_O_REPORTE.value,
+                location=f"{pkg.manuscript_name} ({label_a} ↔ {label_b})",
+                evidence=(
+                    f"Secuencia numérica repetida ({len(seq_keys)} valores: [{seq_str}]) "
+                    f"en dos bloques distintos. Fragmento A ({label_a}): '{_snippet(raw_a)}' | "
+                    f"Fragmento B ({label_b}): '{_snippet(raw_b)}'."
+                ),
+                normalized_target=f"num09:{label_a}:{label_b}",
+                evidence_fingerprint=f"num09:{seq_str}",
+                human_review_required=True,
+            )
+        )
+        if len(findings) >= max_findings:
+            break
+
+    return findings
+

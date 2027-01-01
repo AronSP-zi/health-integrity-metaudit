@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import concurrent.futures
+import gzip
 import json
 import re
 import time
@@ -379,15 +380,94 @@ def _extract_ref_title(body: str) -> str:
     return cleaned[:160]
 
 
-def _load_retraction_snapshot() -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
-    data = json.loads((get_resources_dir() / "retraction_watch_snapshot.json").read_text(encoding="utf-8"))
-    records = data.get("records", [])
+def _read_json_or_gzip(path: Path) -> dict[str, Any]:
+    raw = path.read_bytes()
+    if raw[:2] == b"\x1f\x8b" or path.suffix.lower() == ".gz":
+        text = gzip.decompress(raw).decode("utf-8")
+    else:
+        text = raw.decode("utf-8")
+    data = json.loads(text)
+    if not isinstance(data, dict):
+        raise ValueError(f"Índice Retraction Watch inválido en {path}: raíz JSON no es un objeto.")
+    return data
+
+
+def _load_retraction_snapshot(
+    rw_index_path: Path | None = None,
+) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
+    """Carga el índice Retraction Watch (externo .json/.json.gz si existe; fallback a semilla local)."""
+    data: dict[str, Any] | None = None
+    loaded_from_external = False
+    if rw_index_path is not None and rw_index_path.is_file():
+        data = _read_json_or_gzip(rw_index_path)
+        loaded_from_external = True
+    if data is None:
+        data = json.loads((get_resources_dir() / "retraction_watch_snapshot.json").read_text(encoding="utf-8"))
+
+    raw_meta = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
     by_doi: dict[str, dict[str, Any]] = {}
-    for rec in records:
-        doi = str(rec.get("doi", "")).strip().lower()
-        if doi:
-            by_doi[doi] = rec
-    return by_doi, records
+    records: list[dict[str, Any]] = []
+
+    if isinstance(data.get("dois"), dict):
+        dois_map: dict[str, Any] = data["dois"]
+        for raw_doi, entry in dois_map.items():
+            if not isinstance(entry, dict):
+                continue
+            doi = str(raw_doi).strip().lower()
+            if not doi:
+                continue
+            status = str(entry.get("status", "RETRACTED")).strip().upper()
+            # Un Reinstatement posterior a Retraction nunca se marca como retractado activo
+            if status != "RETRACTED":
+                continue
+            by_doi[doi] = {
+                "doi": doi,
+                "title": str(entry.get("title") or ""),
+                "retraction_date": str(entry.get("date") or entry.get("retraction_date") or ""),
+                "reason": str(entry.get("reason") or "Retracted"),
+                "status": status,
+                "source": str(raw_meta.get("source") or "Retraction Watch Index"),
+            }
+        is_full_index = loaded_from_external and (
+            str(raw_meta.get("scope", "")) == "full-retraction-watch-index" or len(dois_map) >= 1000
+        )
+        meta = {
+            "is_full_index": is_full_index,
+            "scope": str(raw_meta.get("scope") or ("full-retraction-watch-index" if is_full_index else "external-index")),
+            "version": str(raw_meta.get("version") or "external"),
+            "snapshot_date": str(raw_meta.get("snapshot_date") or ""),
+            "unique_dois": int(raw_meta.get("unique_dois") or len(dois_map)),
+            "retracted_count": len(by_doi),
+            "source": str(raw_meta.get("source") or "Retraction Watch Index"),
+        }
+        return by_doi, records, meta
+
+    raw_records = data.get("records", [])
+    if isinstance(raw_records, list):
+        for rec in raw_records:
+            if not isinstance(rec, dict):
+                continue
+            status = str(rec.get("status", "RETRACTED")).strip().upper()
+            if status == "REINSTATED":
+                continue
+            doi = str(rec.get("doi", "")).strip().lower()
+            records.append(rec)
+            if doi:
+                by_doi[doi] = rec
+
+    is_full_index = loaded_from_external and (
+        str(raw_meta.get("scope", "")) == "full-retraction-watch-index" or len(by_doi) >= 1000
+    )
+    meta = {
+        "is_full_index": is_full_index,
+        "scope": str(raw_meta.get("scope") or "curated-seed"),
+        "version": str(raw_meta.get("version") or "curated-seed"),
+        "snapshot_date": str(raw_meta.get("snapshot_date") or ""),
+        "unique_dois": len(by_doi),
+        "retracted_count": len(by_doi),
+        "source": str(raw_meta.get("source") or "Retraction Watch Curated Seed"),
+    }
+    return by_doi, records, meta
 
 
 def _split_sentences(text: str) -> list[str]:
@@ -662,6 +742,7 @@ def run_reference_checks(
     identity_lane: IsolatedIdentityLane,
     config: dict[str, Any],
     http_client: SafeHttpClient,
+    rw_index_path: Path | None = None,
 ) -> tuple[list[Finding], list[str], list[str], list[RuleNotVerified]]:
     """Ejecuta REF-01a/b, REF-02a/b y REF-03."""
     findings: list[Finding] = []
@@ -695,7 +776,7 @@ def run_reference_checks(
     max_self_rate = float(ref03_cfg.get("self_citation_rate_max", 0.35))
     min_refs_self = int(ref03_cfg.get("min_references_for_self_citation", 10))
 
-    rw_by_doi, rw_records = _load_retraction_snapshot()
+    rw_by_doi, rw_records, rw_meta = _load_retraction_snapshot(rw_index_path=rw_index_path)
 
     # --- PASO 0 (PRIORITARIO): Verificar self_doi del propio manuscrito ANTES del bucle de bibliografía ---
     # Evita que un HTTP 429 / circuit breaker de Crossref durante las referencias silencie REF-02a sobre el propio paper.
@@ -1256,7 +1337,8 @@ def run_reference_checks(
                     pattern_class=PatternClass.FALLO_METODOLOGICO_O_REPORTE.value,
                     location=f"Referencia #{ref.index} (DOI: {rw_match.get('doi')})",
                     evidence=(
-                        f"Cita a artículo retractado ('{rw_match.get('title')}', {temporal_note}; motivo: {reason}) "
+                        f"Cita a artículo retractado ('{rw_match.get('title') or ref.title or rw_match.get('doi')}', "
+                        f"{temporal_note}; motivo: {reason}) "
                         f"utilizada sin aviso de retractación"
                         f"{' e incluida en tabla de síntesis' if in_inclusion_table else ''}."
                     ),
@@ -1303,14 +1385,14 @@ def run_reference_checks(
                     "; ".join(self_doi_unverified_reasons),
                 )
             )
-        elif not http_client.online:
+        elif not http_client.online and not rw_meta.get("is_full_index"):
             not_verified.append(
                 RuleNotVerified(
                     "REF-02a",
                     "OFFLINE_CURATED_SEED_ONLY",
                     (
                         f"Modo --offline sin coincidencias en la semilla curada local ({len(rw_records)} DOIs); "
-                        "la verificación amplia de retractaciones requiere --online."
+                        "la verificación amplia de retractaciones requiere --online o un índice completo con --rw-index."
                     ),
                 )
             )

@@ -27,14 +27,14 @@
     {
       "name": "tortured_phrases",
       "file": "tortured_phrases.json",
-      "version": "2026.12-curated-seed",
+      "version": "2026.12-curated-expanded",
       "scope": "curated-seed",
-      "record_count": 50,
+      "record_count": 162,
       "license": "CC-BY 4.0",
       "source_url": "https://dbrech.irit.fr/pls/apex/f?p=9999:1",
       "snapshot_date": "2026-12-31",
-      "coverage_note": "Léxico curado de alta especificidad en ciencias de la salud (no exhaustivo).",
-      "sha256": "ff6d57eebf62d4d097feeec2016ad28d0d2521c9599cbb4efd00a2c91b6e249e"
+      "coverage_note": "Catálogo curado ampliado (162 frases torturadas verificadas del Problematic Paper Screener en ciencias de la salud, bioestadística e IA biomédica; protegido con PHRASE_WHITELIST).",
+      "sha256": "7f5441b53b208321ba20ce6ebb53b2adb0f0ebef132d50917ff7bc42a1cabb90"
     }
   ]
 }

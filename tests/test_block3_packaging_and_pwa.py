@@ -201,10 +201,13 @@ def test_github_workflows_yaml_valid_and_complete() -> None:
     assert "pip download" in pages_raw
     assert "defusedxml" in pages_raw and "pypdf" in pages_raw and "python-docx" in pages_raw
     assert "manifest.json" in pages_raw
+    assert "schedule:" in pages_raw and "cron:" in pages_raw
+    assert "scripts/build_rw_index.py" in pages_raw
+    assert "web_pwa/data" in pages_raw
 
 
 def test_web_pwa_static_assets_csp_and_security() -> None:
-    """Valida archivos estáticos de web_pwa/, CSP WASM, instalación secuencial deps=False, iframe sandbox y ausencia de innerHTML/eval."""
+    """Valida archivos estáticos de web_pwa/, CSP WASM, extracción local sin micropip, índice RW y ausencia de innerHTML/eval."""
     pwa_dir = REPO_ROOT / "web_pwa"
     for fname in ("index.html", "styles.css", "app.js", "manifest.webmanifest", "service-worker.js", "icon.svg"):
         assert (pwa_dir / fname).is_file(), f"Falta archivo PWA obligatorio: {fname}"
@@ -230,6 +233,7 @@ def test_web_pwa_static_assets_csp_and_security() -> None:
     assert '"lxml"' in js and '"requests"' in js and '"pyyaml"' in js
     assert "micropip" not in js
     assert "./wheels/manifest.json" in js
+    assert "./data/rw_index.json.gz" in js
     assert "zipfile.ZipFile" in js
     assert 'sysconfig.get_path("purelib")' in js
     assert "importlib.invalidate_caches()" in js
@@ -241,9 +245,9 @@ def test_web_pwa_static_assets_csp_and_security() -> None:
 
     sw = (pwa_dir / "service-worker.js").read_text(encoding="utf-8")
     assert "caches.open" in sw and "index.html" in sw
-    assert "v1.0.2" in sw
+    assert "v1.0.3" in sw
     assert "skipWaiting()" in sw and "clients.claim()" in sw
-    assert "/wheels/" in sw
+    assert "/wheels/" in sw and "/data/" in sw
 
 
 def test_wheel_packaging_includes_config_and_all_resources(tmp_path: Path) -> None:

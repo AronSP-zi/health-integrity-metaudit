@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -14,7 +15,7 @@ from health_audit.checks.biomed import run_biomed_checks
 from health_audit.checks.claims import run_claims_checks
 from health_audit.checks.governance import run_governance_checks
 from health_audit.checks.images import run_image_checks
-from health_audit.checks.references import run_reference_checks
+from health_audit.checks.references import _load_retraction_snapshot, run_reference_checks
 from health_audit.checks.reproducibility import run_reproducibility_checks
 from health_audit.checks.statistics import run_statistical_checks
 from health_audit.checks.tabular import run_tabular_checks
@@ -77,6 +78,7 @@ def run_audit(
     timeout: int = 10,
     prefer_pypdf: bool = False,
     profile: str = "desktop-full",
+    rw_index_path: Path | None = None,
     http_transport: Callable[[str, dict[str, str], int], HttpResponseData] | None = None,
     dns_resolver: Callable[[str], list[str]] | None = None,
     prefetched_oa_sources: dict[str, FetchedSource] | None = None,
@@ -94,8 +96,50 @@ def run_audit(
     config, config_sha256 = load_config(config_path)
     catalog_versions, catalog_manifest_sha256 = load_catalog_manifest()
 
+    active_rw_index_path: Path | None = (
+        rw_index_path if (rw_index_path is not None and rw_index_path.is_file()) else None
+    )
+    rw_index_sha256 = ""
+    if active_rw_index_path is not None:
+        rw_index_sha256 = hashlib.sha256(active_rw_index_path.read_bytes()).hexdigest()
+        _, _, rw_ext_meta = _load_retraction_snapshot(rw_index_path=active_rw_index_path)
+        updated_catalogs: list[dict[str, Any]] = []
+        replaced_rw = False
+        for item in catalog_versions:
+            if item.get("name") == "retraction_watch_snapshot":
+                updated_item = dict(item)
+                updated_item.update(
+                    {
+                        "file": active_rw_index_path.name,
+                        "version": rw_ext_meta.get("version") or "external",
+                        "scope": rw_ext_meta.get("scope") or "full-retraction-watch-index",
+                        "snapshot_date": rw_ext_meta.get("snapshot_date") or "",
+                        "record_count": int(rw_ext_meta.get("unique_dois") or 0),
+                        "sha256": rw_index_sha256,
+                        "sha256_verified": True,
+                    }
+                )
+                updated_catalogs.append(updated_item)
+                replaced_rw = True
+            else:
+                updated_catalogs.append(item)
+        if not replaced_rw:
+            updated_catalogs.append(
+                {
+                    "name": "retraction_watch_snapshot",
+                    "file": active_rw_index_path.name,
+                    "version": rw_ext_meta.get("version") or "external",
+                    "scope": rw_ext_meta.get("scope") or "full-retraction-watch-index",
+                    "snapshot_date": rw_ext_meta.get("snapshot_date") or "",
+                    "record_count": int(rw_ext_meta.get("unique_dois") or 0),
+                    "sha256": rw_index_sha256,
+                    "sha256_verified": True,
+                }
+            )
+        catalog_versions = updated_catalogs
+
     mode = "pwa-core" if profile == "pwa-core" else ("online" if online else "offline")
-    flags = {
+    flags: dict[str, Any] = {
         "profile": profile,
         "verify_citations_fulltext": verify_citations_fulltext,
         "enable_heuristics": enable_heuristics,
@@ -105,6 +149,8 @@ def run_audit(
         "max_size_mb": max_size_mb,
         "max_source_mb": max_source_mb,
     }
+    if rw_index_sha256:
+        flags["rw_index_sha256"] = rw_index_sha256
 
     net_cfg = config.get("network", {})
     http_client = SafeHttpClient(
@@ -228,6 +274,7 @@ def run_audit(
             identity_lane=anon.identity_lane,
             config=config,
             http_client=http_client,
+            rw_index_path=active_rw_index_path,
         )
         all_findings.extend(ref_findings)
         rules_executed.extend(ref_exec)
@@ -463,6 +510,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_run.add_argument("--lang", choices=["es", "en", "auto"], default="auto", help="Idioma del manuscrito.")
     p_run.add_argument("--config", type=Path, default=None, help="Ruta a archivo thresholds.yaml personalizado.")
+    p_run.add_argument(
+        "--rw-index",
+        type=Path,
+        default=None,
+        help="Ruta opcional a un índice ampliado de Retraction Watch (.json o .json.gz); si no existe usa la semilla local.",
+    )
     p_run.add_argument("--previous-manifest", type=Path, default=None, help="Manifiesto anterior para diff v1->v2 (META-05).")
     p_run.add_argument("--fixed-timestamp", type=str, default=None, help="Timestamp UTC fijo para pruebas determinísticas.")
     p_run.add_argument("--generate-email-draft", action="store_true", default=True, help="Genera email_draft.txt en modo dry-run.")
@@ -498,6 +551,7 @@ def main(argv: list[str] | None = None) -> int:
                 appraisal_scale=args.appraisal_scale,
                 lang=args.lang,
                 config_path=args.config,
+                rw_index_path=args.rw_index,
                 previous_manifest_path=args.previous_manifest,
                 fixed_timestamp=args.fixed_timestamp,
                 generate_email_draft=bool(args.generate_email_draft),

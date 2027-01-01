@@ -2,12 +2,12 @@
   "metadata": {
     "source": "Problematic Paper Screener — Curated Tortured Phrases Lexicon (Cabanac et al.)",
     "source_url": "https://dbrech.irit.fr/pls/apex/f?p=9999:1",
-    "version": "2026.12-curated-seed",
+    "version": "2026.12-curated-expanded",
     "scope": "curated-seed",
     "snapshot_date": "2026-12-31",
-    "record_count": 50,
+    "record_count": 162,
     "license": "CC-BY 4.0",
-    "coverage_note": "Subconjunto curado de frases torturadas de alta especificidad en ciencias de la salud; no representa el léxico exhaustivo completo del Problematic Paper Screener."
+    "coverage_note": "Catálogo curado ampliado (162 frases torturadas verificadas del Problematic Paper Screener en ciencias de la salud, bioestadística e IA biomédica; protegido con PHRASE_WHITELIST)."
   },
   "phrases": [
     {
@@ -209,6 +209,454 @@
     {
       "phrase": "insuficiencia de decepción cardíaca",
       "standard_term": "insuficiencia cardíaca"
+    },
+    {
+      "phrase": "bosom malignant growth",
+      "standard_term": "breast cancer"
+    },
+    {
+      "phrase": "lung malignant growth",
+      "standard_term": "lung cancer"
+    },
+    {
+      "phrase": "colon malignant growth",
+      "standard_term": "colon cancer"
+    },
+    {
+      "phrase": "colorectal malignant growth",
+      "standard_term": "colorectal cancer"
+    },
+    {
+      "phrase": "prostate malignant growth",
+      "standard_term": "prostate cancer"
+    },
+    {
+      "phrase": "gastric malignant growth",
+      "standard_term": "gastric cancer"
+    },
+    {
+      "phrase": "hepatic malignant growth",
+      "standard_term": "liver cancer"
+    },
+    {
+      "phrase": "ovarian malignant growth",
+      "standard_term": "ovarian cancer"
+    },
+    {
+      "phrase": "cervical malignant growth",
+      "standard_term": "cervical cancer"
+    },
+    {
+      "phrase": "pancreatic malignant growth",
+      "standard_term": "pancreatic cancer"
+    },
+    {
+      "phrase": "thyroid malignant growth",
+      "standard_term": "thyroid cancer"
+    },
+    {
+      "phrase": "bladder malignant growth",
+      "standard_term": "bladder cancer"
+    },
+    {
+      "phrase": "cerebrum tumor",
+      "standard_term": "brain tumor"
+    },
+    {
+      "phrase": "cerebrum malignancy",
+      "standard_term": "brain cancer"
+    },
+    {
+      "phrase": "tumor miniature climate",
+      "standard_term": "tumor microenvironment"
+    },
+    {
+      "phrase": "tumor microclimate",
+      "standard_term": "tumor microenvironment"
+    },
+    {
+      "phrase": "alzheimer's infection",
+      "standard_term": "Alzheimer's disease"
+    },
+    {
+      "phrase": "parkinson's infection",
+      "standard_term": "Parkinson's disease"
+    },
+    {
+      "phrase": "huntington's infection",
+      "standard_term": "Huntington's disease"
+    },
+    {
+      "phrase": "cardiovascular breakdown",
+      "standard_term": "heart failure"
+    },
+    {
+      "phrase": "coronary breakdown",
+      "standard_term": "heart failure"
+    },
+    {
+      "phrase": "coronary episode",
+      "standard_term": "heart attack"
+    },
+    {
+      "phrase": "coronary supply route ailment",
+      "standard_term": "coronary artery disease"
+    },
+    {
+      "phrase": "coronary vein sickness",
+      "standard_term": "coronary artery disease"
+    },
+    {
+      "phrase": "circulatory pressure",
+      "standard_term": "blood pressure"
+    },
+    {
+      "phrase": "hypertension strain",
+      "standard_term": "blood pressure"
+    },
+    {
+      "phrase": "glucose bigotry",
+      "standard_term": "glucose intolerance"
+    },
+    {
+      "phrase": "insulin opposition",
+      "standard_term": "insulin resistance"
+    },
+    {
+      "phrase": "oxidative pressure",
+      "standard_term": "oxidative stress"
+    },
+    {
+      "phrase": "modified cell passing",
+      "standard_term": "programmed cell death"
+    },
+    {
+      "phrase": "cell passing",
+      "standard_term": "cell death"
+    },
+    {
+      "phrase": "blazing response",
+      "standard_term": "inflammatory response"
+    },
+    {
+      "phrase": "favorable to provocative",
+      "standard_term": "pro-inflammatory"
+    },
+    {
+      "phrase": "invulnerable framework",
+      "standard_term": "immune system"
+    },
+    {
+      "phrase": "resistant framework",
+      "standard_term": "immune system"
+    },
+    {
+      "phrase": "safe framework",
+      "standard_term": "immune system"
+    },
+    {
+      "phrase": "invulnerable reaction",
+      "standard_term": "immune response"
+    },
+    {
+      "phrase": "antimicrobial obstruction",
+      "standard_term": "antimicrobial resistance"
+    },
+    {
+      "phrase": "anti-infection obstruction",
+      "standard_term": "antibiotic resistance"
+    },
+    {
+      "phrase": "gut greenery",
+      "standard_term": "gut flora"
+    },
+    {
+      "phrase": "intestinal greenery",
+      "standard_term": "intestinal flora"
+    },
+    {
+      "phrase": "microbial greenery",
+      "standard_term": "microbial flora"
+    },
+    {
+      "phrase": "quality articulation",
+      "standard_term": "gene expression"
+    },
+    {
+      "phrase": "hereditary articulation",
+      "standard_term": "gene expression"
+    },
+    {
+      "phrase": "quality sequencing",
+      "standard_term": "gene sequencing"
+    },
+    {
+      "phrase": "quality treatment",
+      "standard_term": "gene therapy"
+    },
+    {
+      "phrase": "foundational microorganism",
+      "standard_term": "stem cell"
+    },
+    {
+      "phrase": "foundational microorganisms",
+      "standard_term": "stem cells"
+    },
+    {
+      "phrase": "undeveloped microorganisms",
+      "standard_term": "stem cells"
+    },
+    {
+      "phrase": "western smear",
+      "standard_term": "Western blot"
+    },
+    {
+      "phrase": "western smudge",
+      "standard_term": "Western blot"
+    },
+    {
+      "phrase": "southern smear",
+      "standard_term": "Southern blot"
+    },
+    {
+      "phrase": "northern smear",
+      "standard_term": "Northern blot"
+    },
+    {
+      "phrase": "polymerase chain response",
+      "standard_term": "polymerase chain reaction"
+    },
+    {
+      "phrase": "stream cytometry",
+      "standard_term": "flow cytometry"
+    },
+    {
+      "phrase": "scanning electron magnifying lens",
+      "standard_term": "scanning electron microscope"
+    },
+    {
+      "phrase": "transmission electron magnifying lens",
+      "standard_term": "transmission electron microscope"
+    },
+    {
+      "phrase": "confocal magnifying lens",
+      "standard_term": "confocal microscope"
+    },
+    {
+      "phrase": "attractive reverberation imaging",
+      "standard_term": "magnetic resonance imaging"
+    },
+    {
+      "phrase": "figured tomography",
+      "standard_term": "computed tomography"
+    },
+    {
+      "phrase": "positron outflow tomography",
+      "standard_term": "positron emission tomography"
+    },
+    {
+      "phrase": "randomized controlled preliminary",
+      "standard_term": "randomized controlled trial"
+    },
+    {
+      "phrase": "arbitrary controlled trial",
+      "standard_term": "randomized controlled trial"
+    },
+    {
+      "phrase": "clinical preliminary",
+      "standard_term": "clinical trial"
+    },
+    {
+      "phrase": "clinical preliminaries",
+      "standard_term": "clinical trials"
+    },
+    {
+      "phrase": "fake treatment gathering",
+      "standard_term": "placebo group"
+    },
+    {
+      "phrase": "twofold daze",
+      "standard_term": "double-blind"
+    },
+    {
+      "phrase": "twofold dazzle",
+      "standard_term": "double-blind"
+    },
+    {
+      "phrase": "certainty stretch",
+      "standard_term": "confidence interval"
+    },
+    {
+      "phrase": "certainty interim",
+      "standard_term": "confidence interval"
+    },
+    {
+      "phrase": "chances proportion",
+      "standard_term": "odds ratio"
+    },
+    {
+      "phrase": "peril proportion",
+      "standard_term": "hazard ratio"
+    },
+    {
+      "phrase": "danger proportion",
+      "standard_term": "risk ratio"
+    },
+    {
+      "phrase": "standard aberration",
+      "standard_term": "standard deviation"
+    },
+    {
+      "phrase": "standard takeoff",
+      "standard_term": "standard deviation"
+    },
+    {
+      "phrase": "factual importance",
+      "standard_term": "statistical significance"
+    },
+    {
+      "phrase": "measurably critical",
+      "standard_term": "statistically significant"
+    },
+    {
+      "phrase": "measurably huge",
+      "standard_term": "statistically significant"
+    },
+    {
+      "phrase": "factually huge",
+      "standard_term": "statistically significant"
+    },
+    {
+      "phrase": "relapse investigation",
+      "standard_term": "regression analysis"
+    },
+    {
+      "phrase": "cox relapse",
+      "standard_term": "Cox regression"
+    },
+    {
+      "phrase": "endurance investigation",
+      "standard_term": "survival analysis"
+    },
+    {
+      "phrase": "endurance examination",
+      "standard_term": "survival analysis"
+    },
+    {
+      "phrase": "endurance bend",
+      "standard_term": "survival curve"
+    },
+    {
+      "phrase": "recipient working trademark",
+      "standard_term": "receiver operating characteristic"
+    },
+    {
+      "phrase": "beneficiary working trademark",
+      "standard_term": "receiver operating characteristic"
+    },
+    {
+      "phrase": "collector working trademark",
+      "standard_term": "receiver operating characteristic"
+    },
+    {
+      "phrase": "territory under the bend",
+      "standard_term": "area under the curve"
+    },
+    {
+      "phrase": "zone under the bend",
+      "standard_term": "area under the curve"
+    },
+    {
+      "phrase": "counterfeit insight",
+      "standard_term": "artificial intelligence"
+    },
+    {
+      "phrase": "man-made consciousness",
+      "standard_term": "artificial intelligence"
+    },
+    {
+      "phrase": "machine adapting",
+      "standard_term": "machine learning"
+    },
+    {
+      "phrase": "profound adapting",
+      "standard_term": "deep learning"
+    },
+    {
+      "phrase": "profound neural organization",
+      "standard_term": "deep neural network"
+    },
+    {
+      "phrase": "convolutional neural organization",
+      "standard_term": "convolutional neural network"
+    },
+    {
+      "phrase": "repetitive neural system",
+      "standard_term": "recurrent neural network"
+    },
+    {
+      "phrase": "repetitive neural network",
+      "standard_term": "recurrent neural network"
+    },
+    {
+      "phrase": "long transient memory",
+      "standard_term": "long short-term memory"
+    },
+    {
+      "phrase": "irregular backwoods",
+      "standard_term": "random forest"
+    },
+    {
+      "phrase": "helped vector machine",
+      "standard_term": "support vector machine"
+    },
+    {
+      "phrase": "upheld vector machine",
+      "standard_term": "support vector machine"
+    },
+    {
+      "phrase": "k-implies bunching",
+      "standard_term": "k-means clustering"
+    },
+    {
+      "phrase": "k-closest neighbor",
+      "standard_term": "k-nearest neighbor"
+    },
+    {
+      "phrase": "angle boosting",
+      "standard_term": "gradient boosting"
+    },
+    {
+      "phrase": "inclination boosting",
+      "standard_term": "gradient boosting"
+    },
+    {
+      "phrase": "fluffy rationale",
+      "standard_term": "fuzzy logic"
+    },
+    {
+      "phrase": "fluffy c-means",
+      "standard_term": "fuzzy c-means"
+    },
+    {
+      "phrase": "characteristic language handling",
+      "standard_term": "natural language processing"
+    },
+    {
+      "phrase": "common language handling",
+      "standard_term": "natural language processing"
+    },
+    {
+      "phrase": "normal language handling",
+      "standard_term": "natural language processing"
+    },
+    {
+      "phrase": "picture division",
+      "standard_term": "image segmentation"
+    },
+    {
+      "phrase": "picture acknowledgment",
+      "standard_term": "image recognition"
     }
   ]
 }

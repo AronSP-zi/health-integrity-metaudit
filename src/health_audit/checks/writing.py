@@ -124,9 +124,118 @@ _STANDARD_ABBREVIATIONS = {
 }
 
 
+# Términos académicos legítimos en medicina, psicología y estadística protegidos contra falsos positivos en RED-01
+PHRASE_WHITELIST: frozenset[str] = frozenset(
+    {
+        "adverse event",
+        "artificial intelligence",
+        "artificial neural network",
+        "big data",
+        "blood pressure",
+        "brain organization",
+        "breast cancer",
+        "cell death",
+        "central nervous system",
+        "clinical trial",
+        "cognitive processing",
+        "confidence interval",
+        "control group",
+        "convolutional neural network",
+        "coronary artery disease",
+        "cox regression",
+        "credible interval",
+        "deep learning",
+        "deep neural network",
+        "double-blind",
+        "effect size",
+        "facial expression processing",
+        "feedback processing",
+        "fixed effect",
+        "fixed effects",
+        "gene expression",
+        "genetic algorithm",
+        "global health",
+        "glucose tolerance",
+        "hazard ratio",
+        "heart failure",
+        "immune response",
+        "inflammatory response",
+        "information processing",
+        "insulin resistance",
+        "intervention group",
+        "kaplan-meier",
+        "kidney failure",
+        "linear regression",
+        "liver failure",
+        "logistic regression",
+        "machine learning",
+        "malignant growth",
+        "mean squared error",
+        "mental health",
+        "meta-analysis",
+        "mixed effects",
+        "myocardial infarction",
+        "naive bayes",
+        "natural language processing",
+        "neural network",
+        "odds ratio",
+        "oxidative stress",
+        "p-value",
+        "peripheral nervous system",
+        "placebo group",
+        "prediction interval",
+        "programmed cell death",
+        "public health",
+        "quality of life",
+        "random effect",
+        "random effects",
+        "random forest",
+        "randomized controlled trial",
+        "reinforcement learning",
+        "renal failure",
+        "respiratory failure",
+        "risk ratio",
+        "root mean square error",
+        "self-regulated learning",
+        "signal to noise",
+        "standard deviation",
+        "standard error",
+        "statistical significance",
+        "stem cell",
+        "supervised learning",
+        "support vector machine",
+        "survival analysis",
+        "transfer learning",
+        "treatment group",
+        "tumor microenvironment",
+        "unsupervised learning",
+    }
+)
+
+
 def _load_tortured_phrases() -> list[dict[str, str]]:
     data = json.loads((get_resources_dir() / "tortured_phrases.json").read_text(encoding="utf-8"))
     return list(data.get("phrases", []))
+
+
+def _is_whitelisted_match(body_text: str, start: int, end: int, phrase_low: str) -> bool:
+    """Devuelve True si la frase está en PHRASE_WHITELIST o cae dentro de un término legítimo más largo."""
+    if phrase_low in PHRASE_WHITELIST:
+        return True
+    win_lo = max(0, start - 32)
+    win_hi = min(len(body_text), end + 32)
+    window_low = body_text[win_lo:win_hi].lower()
+    rel_s = start - win_lo
+    rel_e = end - win_lo
+    for wl in PHRASE_WHITELIST:
+        if len(wl) < len(phrase_low) or phrase_low not in wl:
+            continue
+        pos = window_low.find(wl)
+        while pos != -1:
+            if pos <= rel_s and rel_e <= pos + len(wl):
+                return True
+            pos = window_low.find(wl, pos + 1)
+    return False
 
 
 def _is_inside_quotes(text: str, start: int, end: int) -> bool:
@@ -166,17 +275,25 @@ def run_writing_checks(
 
     body_text = "\n".join(v for k, v in anonymized_sections.items() if k != "references")
 
-    # --- RED-01: Diccionario versionado de tortured phrases (coincidencia exacta con límites de palabra) ---
+    # --- RED-01: Diccionario versionado de tortured phrases (con PHRASE_WHITELIST y límites sensibles a guion) ---
     executed.append("RED-01")
     red01_hit = False
     for entry in _load_tortured_phrases():
-        phrase = str(entry["phrase"])
+        phrase = str(entry["phrase"]).strip()
+        phrase_low = phrase.lower()
+        if not phrase or phrase_low in PHRASE_WHITELIST:
+            continue
         std_term = str(entry["standard_term"])
-        pat = re.compile(rf"\b{re.escape(phrase)}\b", re.IGNORECASE)
-        m = pat.search(body_text)
-        if m:
+        # Límites sensibles a guion: impide falsos positivos dentro de palabras compuestas (ej. self-regulated learning)
+        pat = re.compile(rf"(?<![A-Za-z0-9\-]){re.escape(phrase)}(?![A-Za-z0-9\-])", re.IGNORECASE)
+        matched: re.Match[str] | None = None
+        for cand in pat.finditer(body_text):
+            if not _is_whitelisted_match(body_text, cand.start(), cand.end(), phrase_low):
+                matched = cand
+                break
+        if matched:
             red01_hit = True
-            ctx = body_text[max(0, m.start() - 40) : min(len(body_text), m.end() + 50)].strip()
+            ctx = body_text[max(0, matched.start() - 40) : min(len(body_text), matched.end() + 50)].strip()
             findings.append(
                 make_finding(
                     rule_id="RED-01",
@@ -188,11 +305,11 @@ def run_writing_checks(
                     pattern_class=PatternClass.FALLO_METODOLOGICO_O_REPORTE.value,
                     location=pkg.manuscript_name,
                     evidence=(
-                        f"Tortured phrase detectada: '{m.group(0)}' (término científico estándar: '{std_term}'). "
+                        f"Tortured phrase detectada: '{matched.group(0)}' (término científico estándar: '{std_term}'). "
                         f"Contexto: '{ctx}'."
                     ),
-                    normalized_target=f"red01:{phrase.lower()}",
-                    evidence_fingerprint=phrase.lower(),
+                    normalized_target=f"red01:{phrase_low}",
+                    evidence_fingerprint=phrase_low,
                     human_review_required=True,
                 )
             )

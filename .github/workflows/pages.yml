@@ -6,8 +6,11 @@ on:
     paths:
       - "web_pwa/**"
       - "src/health_audit/**"
+      - "scripts/build_rw_index.py"
       - "pyproject.toml"
       - ".github/workflows/pages.yml"
+  schedule:
+    - cron: "0 6 * * 2"
   workflow_dispatch:
 
 permissions:
@@ -21,7 +24,7 @@ concurrency:
 
 jobs:
   build-and-deploy:
-    name: Empaquetar wheel puro Python y desplegar web_pwa en GitHub Pages
+    name: Empaquetar wheel puro Python, índice Retraction Watch y desplegar web_pwa en GitHub Pages
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -74,6 +77,14 @@ jobs:
           )
           print("Manifest PWA-Core generado:", json.dumps(manifest, indent=2))
           PY
+
+      - name: Construir índice compacto de Retraction Watch (web_pwa/data/)
+        run: |
+          rm -rf web_pwa/data
+          python scripts/build_rw_index.py --out-dir web_pwa/data
+          test -s web_pwa/data/rw_index.json.gz
+          test -s web_pwa/data/rw_index_meta.json
+          ls -lh web_pwa/data/
 
       - name: Configurar GitHub Pages
         uses: actions/configure-pages@v5
