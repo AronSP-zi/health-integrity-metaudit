@@ -5,7 +5,37 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass, field
+from typing import Any
 
+
+from health_audit.checks.pii_global import (
+    BSN_CANDIDATE_RE,
+    CODICE_FISCALE_RE,
+    CPF_FORMATTED_RE,
+    CURP_CANDIDATE_RE,
+    DNI_NIE_CANDIDATE_RE,
+    IBAN_CANDIDATE_RE,
+    INSTITUTIONAL_AUTHOR_CONTEXT_RE,
+    MRN_LABELED_RE,
+    NHS_CANDIDATE_RE,
+    PATIENT_PROSE_CONTEXT_RE,
+    POSTAL_ADDRESS_RE,
+    RUT_CANDIDATE_RE,
+    SIN_CANDIDATE_RE,
+    SSN_CANDIDATE_RE,
+    get_scientific_code_spans,
+    overlaps_any_span,
+    validate_br_cpf,
+    validate_ca_sin,
+    validate_chilean_rut,
+    validate_es_dni_nie,
+    validate_iban,
+    validate_it_codice_fiscale,
+    validate_mx_curp,
+    validate_nl_bsn,
+    validate_uk_nhs_number,
+    validate_us_ssn,
+)
 
 ORCID_PATTERN = re.compile(r"\b(\d{4}-\d{4}-\d{4}-\d{3}[\dXx])\b")
 
@@ -28,30 +58,102 @@ _CORRESPONDENCE_RE = re.compile(
 )
 
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
-_RUT_CANDIDATE_RE = re.compile(r"\b(\d{1,2}\.?\d{3}\.?\d{3}-[\dKk])\b")
-_PHONE_INTL_RE = re.compile(r"(?<!\d)\+\d{1,3}[\s-]?(?:\(\d{1,4}\)[\s-]?)?\d{1,4}(?:[\s-]\d{2,4}){1,3}(?!\d)")
+_PHONE_INTL_RE = re.compile(r"(?<!\d)\+\d{1,3}[\s-]?(?:\(\d{1,4}\)[\s-]?)?\d{1,4}(?:[\s.-]\d{2,7}){1,3}(?!\d)")
 _PHONE_LABELED_RE = re.compile(
     r"(\b(?:tel(?:[eé]fono)?|phone|cel(?:ular)?|m[oó]vil|fax)\s*[:.]?\s*)(?:\+?\d[\d\s().\-]{6,18}\d)",
     re.IGNORECASE,
 )
 _PHONE_PARENS_RE = re.compile(r"(?<!\d)\(\d{2,4}\)\s*\d{3,4}[\s-]\d{4}(?!\d)")
+_NHS_CTX_RE = re.compile(r"(?<![A-Za-z])NHS(?:[\s_-]*(?:number|no\.?|#|id))?(?![A-Za-z])", re.IGNORECASE)
+_BSN_CTX_RE = re.compile(r"(?<![A-Za-z])(?:BSN|burgerservicenummer)(?![A-Za-z])", re.IGNORECASE)
+_SIN_CTX_RE = re.compile(r"(?<![A-Za-z])(?:SIN|social\s+insurance\s+number|NAS)(?![A-Za-z])", re.IGNORECASE)
+_DNI_CTX_RE = re.compile(r"(?<![A-Za-z])(?:DNI|NIE)(?![A-Za-z])", re.IGNORECASE)
 
 
-def _validate_chilean_rut_mod11(rut_str: str) -> bool:
-    """Valida dígito verificador de RUT chileno (Módulo 11) para redactar solo RUTs reales sin dañar IDs científicos."""
-    cleaned = re.sub(r"[.\s]", "", rut_str.strip()).upper()
-    m = re.match(r"^(\d{7,8})-([\dK])$", cleaned)
-    if not m:
-        return False
-    body, dv = m.group(1), m.group(2)
-    total = 0
-    factor = 2
-    for ch in reversed(body):
-        total += int(ch) * factor
-        factor = 2 if factor == 7 else factor + 1
-    rem = 11 - (total % 11)
-    expected = "0" if rem == 11 else ("K" if rem == 10 else str(rem))
-    return dv == expected
+def _redact_validated(
+    text_in: str,
+    pattern: re.Pattern[str],
+    validator: Any,
+    token: str,
+    context_re: re.Pattern[str] | None = None,
+) -> tuple[str, int]:
+    count = 0
+    sci_spans = get_scientific_code_spans(text_in)
+
+    def _repl(m: re.Match[str]) -> str:
+        nonlocal count
+        if overlaps_any_span(m.start(), m.end(), sci_spans):
+            return m.group(0)
+        if context_re is not None:
+            win = text_in[max(0, m.start() - 60) : min(len(text_in), m.end() + 60)]
+            if not context_re.search(win):
+                return m.group(0)
+        if validator(m.group(1)):
+            count += 1
+            return token
+        return m.group(0)
+
+    return pattern.sub(_repl, text_in), count
+
+
+def _redact_mrn(text_in: str) -> tuple[str, int]:
+    count = 0
+
+    def _repl(m: re.Match[str]) -> str:
+        nonlocal count
+        if sum(ch.isdigit() for ch in m.group(2)) >= 3:
+            count += 1
+            return f"{m.group(1)}: [REDACTED_MRN]"
+        return m.group(0)
+
+    return MRN_LABELED_RE.sub(_repl, text_in), count
+
+
+def _redact_patient_addresses(text_in: str) -> tuple[str, int]:
+    count = 0
+
+    def _repl(m: re.Match[str]) -> str:
+        nonlocal count
+        win = text_in[max(0, m.start() - 120) : min(len(text_in), m.end() + 120)]
+        if INSTITUTIONAL_AUTHOR_CONTEXT_RE.search(win):
+            return m.group(0)
+        if PATIENT_PROSE_CONTEXT_RE.search(win):
+            count += 1
+            return "[REDACTED_ADDRESS]"
+        return m.group(0)
+
+    return POSTAL_ADDRESS_RE.sub(_repl, text_in), count
+
+
+def redact_pii_text(text_in: str, *, redact_affiliations: bool = True) -> tuple[str, int]:
+    """Redacta bloques de identidad y PII global (IDs validados, MRN, correos, teléfonos y domicilios de paciente)."""
+    out = text_in
+    out, n1 = _AUTHOR_LINE_RE.subn("Authors: [REDACTED_AUTHOR_BLOCK]", out)
+    n2 = 0
+    if redact_affiliations:
+        out, n2 = _AFFILIATION_LINE_RE.subn("\n[REDACTED_AFFILIATION]", out)
+    out, n3 = _CORRESPONDENCE_RE.subn("[REDACTED_CORRESPONDENCE]", out)
+    out, n4 = _EMAIL_RE.subn("[REDACTED_EMAIL]", out)
+    out, n5 = _redact_validated(out, RUT_CANDIDATE_RE, validate_chilean_rut, "[REDACTED_RUT]")
+    out, n6 = _redact_validated(out, SSN_CANDIDATE_RE, validate_us_ssn, "[REDACTED_SSN]")
+    out, n7 = _redact_validated(out, CPF_FORMATTED_RE, validate_br_cpf, "[REDACTED_CPF]")
+    out, n8 = _redact_validated(out, CURP_CANDIDATE_RE, validate_mx_curp, "[REDACTED_CURP]")
+    out, n9 = _redact_validated(out, CODICE_FISCALE_RE, validate_it_codice_fiscale, "[REDACTED_CODICE_FISCALE]")
+    out, n10 = _redact_validated(out, IBAN_CANDIDATE_RE, validate_iban, "[REDACTED_IBAN]")
+    out, n11 = _redact_validated(out, NHS_CANDIDATE_RE, validate_uk_nhs_number, "[REDACTED_NHS]", _NHS_CTX_RE)
+    out, n12 = _redact_validated(out, BSN_CANDIDATE_RE, validate_nl_bsn, "[REDACTED_BSN]", _BSN_CTX_RE)
+    out, n13 = _redact_validated(out, SIN_CANDIDATE_RE, validate_ca_sin, "[REDACTED_SIN]", _SIN_CTX_RE)
+    out, n14 = _redact_validated(out, DNI_NIE_CANDIDATE_RE, validate_es_dni_nie, "[REDACTED_DNI]", _DNI_CTX_RE)
+    out, n15 = _redact_mrn(out)
+    out, n16 = _redact_patient_addresses(out)
+    out, n17 = _PHONE_LABELED_RE.subn(r"\1[REDACTED_PHONE]", out)
+    out, n18 = _PHONE_INTL_RE.subn("[REDACTED_PHONE]", out)
+    out, n19 = _PHONE_PARENS_RE.subn("[REDACTED_PHONE]", out)
+    total = (
+        n1 + n2 + n3 + n4 + n5 + n6 + n7 + n8 + n9
+        + n10 + n11 + n12 + n13 + n14 + n15 + n16 + n17 + n18 + n19
+    )
+    return out, total
 
 
 def strip_diacritics(text: str) -> str:
@@ -191,45 +293,19 @@ def anonymize_manuscript(
                     )
                 )
 
-    # 3. Redactar bloque de identidad y PII (RUT Mod-11, correos, teléfonos) en texto principal y TODAS las secciones
+    # 3. Redactar bloque de identidad y PII global (IDs validados, MRN, correos, teléfonos) en texto y TODAS las secciones
     redactions = 0
-
-    def _redact_ruts(text_in: str) -> tuple[str, int]:
-        count = 0
-
-        def _repl(m: re.Match[str]) -> str:
-            nonlocal count
-            if _validate_chilean_rut_mod11(m.group(1)):
-                count += 1
-                return "[REDACTED_RUT]"
-            return m.group(0)
-
-        return _RUT_CANDIDATE_RE.sub(_repl, text_in), count
-
-    def _redact_text(text_in: str, *, redact_affiliations: bool = True) -> str:
-        nonlocal redactions
-        out = text_in
-        out, n1 = _AUTHOR_LINE_RE.subn("Authors: [REDACTED_AUTHOR_BLOCK]", out)
-        n2 = 0
-        if redact_affiliations:
-            out, n2 = _AFFILIATION_LINE_RE.subn("\n[REDACTED_AFFILIATION]", out)
-        out, n3 = _CORRESPONDENCE_RE.subn("[REDACTED_CORRESPONDENCE]", out)
-        out, n4 = _EMAIL_RE.subn("[REDACTED_EMAIL]", out)
-        out, n5 = _redact_ruts(out)
-        out, n6 = _PHONE_LABELED_RE.subn(r"\1[REDACTED_PHONE]", out)
-        out, n7 = _PHONE_INTL_RE.subn("[REDACTED_PHONE]", out)
-        out, n8 = _PHONE_PARENS_RE.subn("[REDACTED_PHONE]", out)
-        redactions += n1 + n2 + n3 + n4 + n5 + n6 + n7 + n8
-        return out
-
     anon_sections: dict[str, str] = {}
     for sec_key, sec_val in sections.items():
-        anon_sections[sec_key] = _redact_text(
+        red_val, n_sec = redact_pii_text(
             sec_val,
             redact_affiliations=(sec_key != "references"),
         )
+        anon_sections[sec_key] = red_val
+        redactions += n_sec
 
-    anon_full = _redact_text(full_text, redact_affiliations=True)
+    anon_full, n_full = redact_pii_text(full_text, redact_affiliations=True)
+    redactions += n_full
 
     lane = IsolatedIdentityLane(
         authors=authors,

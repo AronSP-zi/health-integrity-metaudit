@@ -352,10 +352,11 @@ def inspect_pdf_active_content(raw_bytes: bytes) -> list[str]:
 
 
 _NUMERIC_RE = re.compile(r"^-?\d+(?:[.,]\d+)?(?:[eE][+-]?\d+)?$")
+_E164_PHONE_CSV_RE = re.compile(r"^\+\d{1,3}[\s.-]\d[\d\s.-]{5,18}\d$")
 
 
 def is_csv_formula_injection(value: str) -> bool:
-    """Detecta CSV formula injection (=, +, -, @, TAB, CR) evitando falsos positivos en números negativos."""
+    """Detecta CSV formula injection (=, +, -, @, TAB, CR) evitando falsos positivos en números negativos y teléfonos E.164."""
     if not value:
         return False
     stripped = value.lstrip(" ")
@@ -365,8 +366,8 @@ def is_csv_formula_injection(value: str) -> bool:
     if first in ("=", "@", "\t", "\r"):
         return True
     if first in ("+", "-"):
-        # Un número real negativo o positivo simple (ej. -3.14) no es inyección de fórmula
-        if _NUMERIC_RE.match(stripped):
+        # Un número real negativo/positivo simple (ej. -3.14) o un teléfono E.164 (+44 7700 900123) no es inyección de fórmula
+        if _NUMERIC_RE.match(stripped) or _E164_PHONE_CSV_RE.match(stripped):
             return False
         return True
     return False

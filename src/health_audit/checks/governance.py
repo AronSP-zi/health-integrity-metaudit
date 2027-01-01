@@ -8,6 +8,13 @@ import re
 from difflib import SequenceMatcher
 from typing import Any
 
+from health_audit.checks.pii_global import (
+    LEGAL_SCREENING_DISCLAIMER,
+    mask_pii_value,
+    scan_cell_for_pii,
+    scan_prose_sections_for_pii,
+    validate_chilean_rut,
+)
 from health_audit.ingest.anonymizer import (
     IsolatedIdentityLane,
     extract_surname_tokens,
@@ -28,7 +35,7 @@ from health_audit.models import (
 
 
 # ---------------------------------------------------------------------------
-# Validadores criptográficos / aritméticos reales (ORCID ISO 7064, RUT Mod 11)
+# Validadores criptográficos / aritméticos reales (ORCID ISO 7064, PII global)
 # ---------------------------------------------------------------------------
 
 def validate_orcid_checksum(orcid: str) -> bool:
@@ -44,46 +51,6 @@ def validate_orcid_checksum(orcid: str) -> bool:
     result = (12 - remainder) % 11
     expected = "X" if result == 10 else str(result)
     return digits[15] == expected
-
-
-def validate_chilean_rut(rut: str) -> bool:
-    """Valida RUT chileno mediante algoritmo oficial Módulo 11."""
-    cleaned = rut.strip().upper().replace(".", "").replace(" ", "")
-    m = re.match(r"^(\d{6,8})-([\dK])$", cleaned)
-    if not m:
-        return False
-    body, dv = m.group(1), m.group(2)
-    factors = [2, 3, 4, 5, 6, 7]
-    acc = 0
-    for idx, ch in enumerate(reversed(body)):
-        acc += int(ch) * factors[idx % len(factors)]
-    rem = 11 - (acc % 11)
-    if rem == 11:
-        expected = "0"
-    elif rem == 10:
-        expected = "K"
-    else:
-        expected = str(rem)
-    return dv == expected
-
-
-def mask_pii_value(kind: str, raw: str) -> str:
-    """Enmascara cualquier valor PII antes de incluirlo en Finding.evidence (ING-06)."""
-    s = raw.strip()
-    if kind == "RUT":
-        digits = re.sub(r"[^0-9Kk]", "", s)
-        prefix = digits[:2] if len(digits) >= 2 else "**"
-        return f"{prefix}.***.***-*"
-    if kind == "EMAIL":
-        parts = s.split("@")
-        if len(parts) == 2:
-            dom_parts = parts[1].split(".")
-            tld = dom_parts[-1] if dom_parts else "***"
-            return f"{parts[0][:1]}***@***.{tld}"
-        return "***@***.***"
-    if kind in ("SSN", "PHONE", "DATE"):
-        return f"{s[:2]}***{s[-2:]}" if len(s) >= 4 else "****"
-    return f"{s[:1]}***"
 
 
 def _name_similarity(a: str, b: str) -> float:
@@ -991,23 +958,16 @@ def run_governance_checks(
     return design, findings, executed, passed, not_applicable, not_verified
 
 
-_RUT_CANDIDATE_RE = re.compile(r"\b(\d{1,2}\.?\d{3}\.?\d{3}-[\dKk])\b")
-_SSN_RE = re.compile(r"\b(\d{3}-\d{2}-\d{4})\b")
-_EMAIL_PII_RE = re.compile(r"\b([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})\b")
-_PHONE_RE = re.compile(r"(?<!\d)(\+?\d{1,3}[\s-]?\(?\d{1,4}\)?[\s-]?\d{3,4}[\s-]?\d{4})(?!\d)")
-_EXACT_DATE_RE = re.compile(r"\b(\d{4}-\d{2}-\d{2}|\d{2}/\d{2}/\d{4})\b")
-_PII_DATE_COL_RE = re.compile(r"(?:dob|birth|nacimiento|admission|ingreso|discharge|alta)", re.IGNORECASE)
-_PII_NAME_COL_RE = re.compile(r"(?:patient_?name|nombre_?paciente|full_?name|nombre_?completo|apellido)", re.IGNORECASE)
-
-
 def _scan_pii_in_datasets_and_case(
     pkg: LoadedPackage,
     design: str,
     anonymized_text: str,
 ) -> list[Finding]:
-    """Escanea microdatos CSV/TSV y reportes de caso en busca de PII sin exponer jamás valores crudos."""
+    """Escanea microdatos adjuntos y prosa del cuerpo (ING-06 global) sin exponer jamás valores crudos."""
+    del anonymized_text  # Se escanean datos originales y secciones no-header/no-refs, emitiendo solo valores enmascarados
     findings: list[Finding] = []
 
+    # 1. Tablas/CSV/TSV adjuntos: IDs nacionales globales, MRN, correos, teléfonos, direcciones, fechas y nombres -> CRITICO
     for ds in pkg.tabular_datasets:
         for r_idx, row in enumerate(ds.raw_rows, start=2):
             for c_idx, cell in enumerate(row):
@@ -1015,32 +975,7 @@ def _scan_pii_in_datasets_and_case(
                 val = cell.strip()
                 if not val:
                     continue
-
-                # 1. RUT chileno (con validación Módulo 11 real)
-                for m in _RUT_CANDIDATE_RE.finditer(val):
-                    if validate_chilean_rut(m.group(1)):
-                        masked = mask_pii_value("RUT", m.group(1))
-                        findings.append(
-                            make_finding(
-                                rule_id="ING-06",
-                                family=FamilyCode.ING.value,
-                                layer="Capa 1",
-                                certainty=Certainty.DET.value,
-                                maturity=Maturity.STABLE.value,
-                                severity=Severity.CRITICO.value,
-                                pattern_class=PatternClass.FALLO_METODOLOGICO_O_REPORTE.value,
-                                location=f"{ds.name} (fila {r_idx}, col: {col})",
-                                evidence=f"Posible RUT chileno válido (Módulo 11) detectado en microdatos clínicos: '{masked}' (valor enmascarado).",
-                                normalized_target=f"{ds.name}:{col}:rut",
-                                evidence_fingerprint=f"rut:{col}:{masked}",
-                            )
-                        )
-                        break
-
-                # 2. SSN
-                m_ssn = _SSN_RE.search(val)
-                if m_ssn:
-                    masked = mask_pii_value("SSN", m_ssn.group(1))
+                for det in scan_cell_for_pii(col, val):
                     findings.append(
                         make_finding(
                             rule_id="ING-06",
@@ -1048,111 +983,39 @@ def _scan_pii_in_datasets_and_case(
                             layer="Capa 1",
                             certainty=Certainty.DET.value,
                             maturity=Maturity.STABLE.value,
-                            severity=Severity.CRITICO.value,
+                            severity=det.severity,
                             pattern_class=PatternClass.FALLO_METODOLOGICO_O_REPORTE.value,
                             location=f"{ds.name} (fila {r_idx}, col: {col})",
-                            evidence=f"Identificador tipo SSN detectado en microdatos clínicos: '{masked}' (valor enmascarado).",
-                            normalized_target=f"{ds.name}:{col}:ssn",
-                            evidence_fingerprint=f"ssn:{col}:{masked}",
+                            evidence=(
+                                f"{det.label} detectado en microdatos clínicos: '{det.masked_value}' (enmascarado). "
+                                f"{LEGAL_SCREENING_DISCLAIMER}"
+                            ),
+                            normalized_target=f"{ds.name}:{col}:{det.kind.lower()}",
+                            evidence_fingerprint=f"{det.kind.lower()}:{col}:{det.masked_value}",
+                            human_review_required=det.human_review_required,
                         )
                     )
 
-                # 3. Correo electrónico en microdatos
-                m_email = _EMAIL_PII_RE.search(val)
-                if m_email:
-                    masked = mask_pii_value("EMAIL", m_email.group(1))
-                    findings.append(
-                        make_finding(
-                            rule_id="ING-06",
-                            family=FamilyCode.ING.value,
-                            layer="Capa 1",
-                            certainty=Certainty.DET.value,
-                            maturity=Maturity.STABLE.value,
-                            severity=Severity.CRITICO.value,
-                            pattern_class=PatternClass.FALLO_METODOLOGICO_O_REPORTE.value,
-                            location=f"{ds.name} (fila {r_idx}, col: {col})",
-                            evidence=f"Correo electrónico personal detectado en microdatos clínicos: '{masked}' (valor enmascarado).",
-                            normalized_target=f"{ds.name}:{col}:email",
-                            evidence_fingerprint=f"email:{col}:{masked}",
-                        )
-                    )
-
-                # 4. Fechas exactas de nacimiento/ingreso
-                if _PII_DATE_COL_RE.search(col) and _EXACT_DATE_RE.search(val):
-                    masked = mask_pii_value("DATE", val)
-                    findings.append(
-                        make_finding(
-                            rule_id="ING-06",
-                            family=FamilyCode.ING.value,
-                            layer="Capa 1",
-                            certainty=Certainty.DET.value,
-                            maturity=Maturity.STABLE.value,
-                            severity=Severity.CRITICO.value,
-                            pattern_class=PatternClass.FALLO_METODOLOGICO_O_REPORTE.value,
-                            location=f"{ds.name} (fila {r_idx}, col: {col})",
-                            evidence=f"Fecha exacta identificable en columna clínica '{col}': '{masked}' (se requieren días relativos o rangos).",
-                            normalized_target=f"{ds.name}:{col}:exact_date",
-                            evidence_fingerprint=f"exact_date:{col}",
-                        )
-                    )
-
-                # 5. Columna explícita de nombre de paciente
-                if _PII_NAME_COL_RE.search(col) and len(val.split()) >= 2 and not re.match(r"^(?:ID|PAT|SUBJ)[-_]?\d+$", val, re.IGNORECASE):
-                    masked = mask_pii_value("NAME", val)
-                    findings.append(
-                        make_finding(
-                            rule_id="ING-06",
-                            family=FamilyCode.ING.value,
-                            layer="Capa 1",
-                            certainty=Certainty.DET.value,
-                            maturity=Maturity.STABLE.value,
-                            severity=Severity.CRITICO.value,
-                            pattern_class=PatternClass.FALLO_METODOLOGICO_O_REPORTE.value,
-                            location=f"{ds.name} (fila {r_idx}, col: {col})",
-                            evidence=f"Nombre personal detectado en columna '{col}' de microdatos clínicos: '{masked}' (enmascarado).",
-                            normalized_target=f"{ds.name}:{col}:patient_name",
-                            evidence_fingerprint=f"name:{col}",
-                        )
-                    )
-
-                # 6. Teléfono en columna explícita de contacto
-                if re.search(r"(?:phone|tel[eé]fono|celular|mobile)", col, re.IGNORECASE) and _PHONE_RE.search(val):
-                    masked = mask_pii_value("PHONE", val)
-                    findings.append(
-                        make_finding(
-                            rule_id="ING-06",
-                            family=FamilyCode.ING.value,
-                            layer="Capa 1",
-                            certainty=Certainty.DET.value,
-                            maturity=Maturity.STABLE.value,
-                            severity=Severity.CRITICO.value,
-                            pattern_class=PatternClass.FALLO_METODOLOGICO_O_REPORTE.value,
-                            location=f"{ds.name} (fila {r_idx}, col: {col})",
-                            evidence=f"Número telefónico detectado en microdatos clínicos ('{col}'): '{masked}' (enmascarado).",
-                            normalized_target=f"{ds.name}:{col}:phone",
-                            evidence_fingerprint=f"phone:{col}",
-                        )
-                    )
-
-    # También revisar RUTs chilenos válidos filtrados en el cuerpo de reportes de caso (sobre texto original; evidencia siempre enmascarada)
-    if design == "Reporte_de_caso":
-        for m in _RUT_CANDIDATE_RE.finditer(pkg.full_text):
-            if validate_chilean_rut(m.group(1)):
-                masked = mask_pii_value("RUT", m.group(1))
-                findings.append(
-                    make_finding(
-                        rule_id="ING-06",
-                        family=FamilyCode.ING.value,
-                        layer="Capa 1",
-                        certainty=Certainty.DET.value,
-                        maturity=Maturity.STABLE.value,
-                        severity=Severity.CRITICO.value,
-                        pattern_class=PatternClass.FALLO_METODOLOGICO_O_REPORTE.value,
-                        location=pkg.manuscript_name,
-                        evidence=f"Posible RUT chileno identificable en reporte de caso: '{masked}' (enmascarado).",
-                        normalized_target=f"{pkg.manuscript_name}:case_rut",
-                        evidence_fingerprint=f"case_rut:{masked}",
-                    )
-                )
+    # 2. Cuerpo del manuscrito (excluyendo header/autoría, declarations y references) con conciencia de contexto
+    for sec_name, det in scan_prose_sections_for_pii(pkg.sections, design=design):
+        findings.append(
+            make_finding(
+                rule_id="ING-06",
+                family=FamilyCode.ING.value,
+                layer="Capa 1",
+                certainty=Certainty.DET.value,
+                maturity=Maturity.STABLE.value,
+                severity=det.severity,
+                pattern_class=PatternClass.FALLO_METODOLOGICO_O_REPORTE.value,
+                location=f"{pkg.manuscript_name} ({sec_name})",
+                evidence=(
+                    f"{det.label} detectado en {det.context_note}: '{det.masked_value}' (enmascarado). "
+                    f"{LEGAL_SCREENING_DISCLAIMER}"
+                ),
+                normalized_target=f"{pkg.manuscript_name}:{sec_name}:{det.kind.lower()}",
+                evidence_fingerprint=f"prose:{sec_name}:{det.kind.lower()}:{det.masked_value}",
+                human_review_required=det.human_review_required,
+            )
+        )
 
     return findings

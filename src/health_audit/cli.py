@@ -20,8 +20,8 @@ from health_audit.checks.reproducibility import run_reproducibility_checks
 from health_audit.checks.statistics import run_statistical_checks
 from health_audit.checks.tabular import run_tabular_checks
 from health_audit.checks.writing import run_writing_checks
-from health_audit.ingest.anonymizer import anonymize_manuscript
-from health_audit.ingest.loader import load_package
+from health_audit.ingest.anonymizer import anonymize_manuscript, redact_pii_text
+from health_audit.ingest.loader import PageText, load_package
 from health_audit.ingest.oa_scraper import EthicalOAScraper, FetchedSource
 from health_audit.ingest.security import (
     EphemeralWorkspace,
@@ -225,12 +225,19 @@ def run_audit(
         rules_not_applicable.extend(ing_na)
         rules_not_verified.extend(ing_nv)
 
-        # Pre-ficha asistida de evaluación crítica (carga diferida por diseño)
+        # Pre-ficha asistida de evaluación crítica (carga diferida por diseño; texto de páginas redactado de PII)
+        anon_pages = [
+            PageText(
+                page_number=p.page_number,
+                text=redact_pii_text(p.text, redact_affiliations=False)[0],
+            )
+            for p in pkg.pages
+        ]
         appraisal_results = (
             []
             if pkg.is_scanned_pdf
             else run_appraisal_prefill(
-                pages=pkg.pages,
+                pages=anon_pages,
                 design=design,
                 appraisal_scale=appraisal_scale,
                 config=config,
