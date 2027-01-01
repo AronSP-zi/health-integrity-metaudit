@@ -1134,9 +1134,9 @@ def _scan_pii_in_datasets_and_case(
                         )
                     )
 
-    # También revisar RUTs chilenos válidos filtrados en el cuerpo de reportes de caso
+    # También revisar RUTs chilenos válidos filtrados en el cuerpo de reportes de caso (sobre texto original; evidencia siempre enmascarada)
     if design == "Reporte_de_caso":
-        for m in _RUT_CANDIDATE_RE.finditer(anonymized_text):
+        for m in _RUT_CANDIDATE_RE.finditer(pkg.full_text):
             if validate_chilean_rut(m.group(1)):
                 masked = mask_pii_value("RUT", m.group(1))
                 findings.append(

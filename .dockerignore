@@ -1,0 +1,15 @@
+.git/
+.github/
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+build/
+dist/
+*.egg-info/
+web_pwa/wheels/
+web_pwa/data/
+out/
+audit_output/
+reports/

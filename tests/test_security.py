@@ -287,3 +287,132 @@ def test_sec05_xss_escaping_csp_and_no_raw_pii_in_reports(tmp_path: Path) -> Non
         assert raw_pii not in html_text
         assert raw_pii not in email_text
     assert any(f["rule_id"] == "ING-06" for f in manifest.findings)
+
+
+def test_sec05_hardened_report_csp_directives() -> None:
+    """REPORT_CSP_HEADER debe incluir default-src, base-uri, form-action y object-src en 'none'."""
+    assert "default-src 'none';" in REPORT_CSP_HEADER
+    assert "base-uri 'none';" in REPORT_CSP_HEADER
+    assert "form-action 'none';" in REPORT_CSP_HEADER
+    assert "object-src 'none';" in REPORT_CSP_HEADER
+
+
+def test_sec04_pdf_page_and_annot_aa_javascript_launch_in_pymupdf_and_pypdf(tmp_path: Path) -> None:
+    """Detecta /AA, /JavaScript y /Launch en diccionarios de página y /Annots (PyMuPDF y pypdf) sin falsos positivos en /OpenAction o /Link /URI benignos."""
+    import pymupdf
+
+    from health_audit.ingest.loader import _load_pdf
+
+    # 1. PDF con /AA + /JavaScript en diccionario de página
+    pdf_page_aa = tmp_path / "page_aa.pdf"
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text((50, 80), "Clinical Trial Results Page 1")
+    js_xref = doc.get_new_xref()
+    doc.update_object(js_xref, "<< /S /JavaScript /JS (app.alert('page_aa')) >>")
+    doc.xref_set_key(page.xref, "AA", f"<< /O {js_xref} 0 R >>")
+    doc.save(pdf_page_aa)
+    doc.close()
+
+    for prefer_pypdf in (False, True):
+        _, _, tokens, _, backend = _load_pdf(pdf_page_aa, min_chars_per_page=10, prefer_pypdf=prefer_pypdf)
+        assert "/AA" in tokens, f"Faltó /AA en página con backend={backend}"
+        assert "/JavaScript" in tokens or "/JS" in tokens
+
+    # 2. PDF con /AA + /Launch dentro de una anotación en /Annots
+    pdf_annot_aa = tmp_path / "annot_aa.pdf"
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text((50, 80), "Observational Study Page 1")
+    launch_xref = doc.get_new_xref()
+    doc.update_object(launch_xref, "<< /S /Launch /F (cmd.exe) >>")
+    annot_xref = doc.get_new_xref()
+    doc.update_object(
+        annot_xref,
+        f"<< /Type /Annot /Subtype /Widget /Rect [50 50 120 80] /AA << /E {launch_xref} 0 R >> >>",
+    )
+    doc.xref_set_key(page.xref, "Annots", f"[{annot_xref} 0 R]")
+    doc.save(pdf_annot_aa)
+    doc.close()
+
+    for prefer_pypdf in (False, True):
+        _, _, tokens, _, backend = _load_pdf(pdf_annot_aa, min_chars_per_page=10, prefer_pypdf=prefer_pypdf)
+        assert "/AA" in tokens, f"Faltó /AA en /Annots con backend={backend}"
+        assert "/Launch" in tokens, f"Faltó /Launch en /Annots con backend={backend}"
+
+    # 3. Control negativo: /OpenAction benigno ([page /FitH 800]) + anotación /Link normal con /S /URI -> 0 tokens
+    pdf_benign = tmp_path / "benign_links.pdf"
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text((50, 80), "Clean paper with normal DOI link https://doi.org/10.1000/xyz")
+    page.insert_link({"kind": pymupdf.LINK_URI, "from": pymupdf.Rect(50, 65, 220, 90), "uri": "https://doi.org/10.1000/xyz"})
+    cat_xref = doc.pdf_catalog()
+    doc.xref_set_key(cat_xref, "OpenAction", f"[{page.xref} 0 R /FitH 800]")
+    doc.save(pdf_benign)
+    doc.close()
+
+    for prefer_pypdf in (False, True):
+        _, _, tokens, _, backend = _load_pdf(pdf_benign, min_chars_per_page=10, prefer_pypdf=prefer_pypdf)
+        assert tokens == [], f"Falso positivo SEC-04 en PDF benigno con backend={backend}: {tokens}"
+
+
+def test_ing02_anonymizer_redacts_pii_uniformly_in_all_anon_sections() -> None:
+    """anonymized_sections debe redactar RUT Mod-11, correos, teléfonos y correspondencia en TODAS las secciones sin dañar ORCID."""
+    from health_audit.ingest.anonymizer import anonymize_manuscript
+
+    sections = {
+        "header": (
+            "Randomized Trial\n"
+            "Authors: Ana Perez (0000-0002-1825-0097)\n"
+            "Hospital Clinico Central\n"
+            "Correspondence: ana.perez@hospital.cl, Tel: +56 9 8765 4321\n"
+        ),
+        "methods": (
+            "Patients contacted study nurse at nurse.coord@clinic.org or phone: +56 2 2345 6789.\n"
+            "Index subject RUT 11.111.111-1 was enrolled under protocol ID 2025-12345.\n"
+        ),
+        "results": (
+            "Secondary follow-up recorded RUT 12.345.678-5, email patient.zero@mail.cl, "
+            "and direct line (555) 234-5678.\n"
+        ),
+        "references": (
+            "1. Smith J (2022). Clinical cohort. doi:10.1000/xyz. Contact: ref.author@uni.edu\n"
+        ),
+    }
+    full_text = "\n\n".join(sections.values())
+    res = anonymize_manuscript(full_text, sections)
+
+    leaked_values = (
+        "ana.perez@hospital.cl",
+        "nurse.coord@clinic.org",
+        "patient.zero@mail.cl",
+        "ref.author@uni.edu",
+        "11.111.111-1",
+        "12.345.678-5",
+        "+56 9 8765 4321",
+        "+56 2 2345 6789",
+        "(555) 234-5678",
+        "Hospital Clinico Central",
+    )
+    for raw in leaked_values:
+        assert raw not in res.anonymized_text, f"Fuga en anonymized_text: {raw}"
+        for sec_name, sec_txt in res.anonymized_sections.items():
+            assert raw not in sec_txt, f"Fuga en anonymized_sections[{sec_name!r}]: {raw}"
+
+    assert "[REDACTED_RUT]" in res.anonymized_sections["methods"]
+    assert "[REDACTED_EMAIL]" in res.anonymized_sections["methods"]
+    assert "[REDACTED_PHONE]" in res.anonymized_sections["methods"]
+    assert "[REDACTED_RUT]" in res.anonymized_sections["results"]
+    assert "[REDACTED_PHONE]" in res.anonymized_sections["results"]
+    assert "0000-0002-1825-0097" in res.identity_lane.orcids_found
+    assert "10.1000/xyz" in res.anonymized_sections["references"]
+
+
+def test_dockerfile_non_root_isolation_contract() -> None:
+    """Verifica que el Dockerfile use python:3.12-slim y usuario no-root auditor."""
+    repo_root = Path(__file__).resolve().parent.parent
+    dockerfile = (repo_root / "Dockerfile").read_text(encoding="utf-8")
+    assert "FROM python:3.12-slim" in dockerfile
+    assert "USER auditor" in dockerfile
+    assert 'ENTRYPOINT ["health-audit"]' in dockerfile
+

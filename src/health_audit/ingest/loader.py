@@ -13,6 +13,7 @@ from typing import Any
 from health_audit.ingest.security import (
     SecurityError,
     inspect_pdf_active_content,
+    inspect_pypdf_pages_and_annots,
     is_csv_formula_injection,
     parse_xml_safe,
     sanitize_csv_cell,
@@ -267,6 +268,108 @@ def _extract_markdown_tables(text: str) -> list[ManuscriptTable]:
     return tables
 
 
+_XREF_REF_RE = re.compile(r"\b(\d+)\s+0\s+R\b")
+_PDF_TOKEN_RE = re.compile(r"/(JavaScript|JS|Launch|SubmitForm|ImportData|URI)(?=[\s<>\[\]()/%/]|$)")
+
+
+def _inspect_pymupdf_pages_and_annots(doc: Any) -> set[str]:
+    """Inspecciona diccionarios de páginas y `/Annots` vía PyMuPDF buscando `/AA`, `/JavaScript`, `/JS` y `/Launch`."""
+    found: set[str] = set()
+
+    def _collect_text_with_refs(raw_val: str, depth: int = 0, visited: set[int] | None = None) -> str:
+        if visited is None:
+            visited = set()
+        parts = [raw_val]
+        if depth >= 3:
+            return raw_val
+        for m in _XREF_REF_RE.finditer(raw_val):
+            xref = int(m.group(1))
+            if xref in visited or xref <= 0:
+                continue
+            visited.add(xref)
+            try:
+                sub = str(doc.xref_object(xref, compressed=False))
+                parts.append(_collect_text_with_refs(sub, depth + 1, visited))
+            except Exception:
+                continue
+        return "\n".join(parts)
+
+    def _scan_blob(blob: str, *, allow_uri: bool, mark_aa: bool) -> None:
+        dangerous = {"JavaScript", "JS", "Launch", "SubmitForm", "ImportData"}
+        if not allow_uri:
+            dangerous.add("URI")
+        hits = {m.group(1) for m in _PDF_TOKEN_RE.finditer(blob)}
+        if hits & dangerous:
+            if mark_aa:
+                found.add("/AA")
+            for tok in ("JavaScript", "JS", "Launch"):
+                if tok in hits:
+                    found.add(f"/{tok}")
+
+    for page_idx in range(len(doc)):
+        try:
+            page_xref = int(doc[page_idx].xref)
+        except Exception:
+            continue
+        if page_xref <= 0:
+            continue
+
+        # 1. Revisar /AA, /JavaScript, /JS, /Launch en el diccionario de página
+        for key in ("JavaScript", "JS", "Launch"):
+            try:
+                ktype, kval = doc.xref_get_key(page_xref, key)
+                if ktype != "null" and kval and kval != "null":
+                    found.add(f"/{key}")
+            except Exception:
+                pass
+        try:
+            aa_type, aa_val = doc.xref_get_key(page_xref, "AA")
+            if aa_type != "null" and aa_val and aa_val != "null":
+                blob = _collect_text_with_refs(str(aa_val))
+                _scan_blob(blob, allow_uri=False, mark_aa=True)
+        except Exception:
+            pass
+
+        # 2. Revisar cada anotación en /Annots de la página
+        try:
+            ann_type, ann_val = doc.xref_get_key(page_xref, "Annots")
+            if ann_type == "null" or not ann_val or ann_val == "null":
+                continue
+            ann_blob = str(ann_val)
+            if ann_type == "xref":
+                m_arr = _XREF_REF_RE.search(ann_blob)
+                if m_arr:
+                    ann_blob = str(doc.xref_object(int(m_arr.group(1)), compressed=False))
+            for m_ref in _XREF_REF_RE.finditer(ann_blob):
+                annot_xref = int(m_ref.group(1))
+                if annot_xref <= 0:
+                    continue
+                for key in ("JavaScript", "JS", "Launch"):
+                    try:
+                        ktype, kval = doc.xref_get_key(annot_xref, key)
+                        if ktype != "null" and kval and kval != "null":
+                            found.add(f"/{key}")
+                    except Exception:
+                        pass
+                try:
+                    aa_t, aa_v = doc.xref_get_key(annot_xref, "AA")
+                    if aa_t != "null" and aa_v and aa_v != "null":
+                        _scan_blob(_collect_text_with_refs(str(aa_v)), allow_uri=False, mark_aa=True)
+                except Exception:
+                    pass
+                try:
+                    a_t, a_v = doc.xref_get_key(annot_xref, "A")
+                    if a_t != "null" and a_v and a_v != "null":
+                        # Permitir /URI y /GoTo en enlaces normales (/A), pero bloquear /JavaScript, /JS, /Launch
+                        _scan_blob(_collect_text_with_refs(str(a_v)), allow_uri=True, mark_aa=False)
+                except Exception:
+                    pass
+        except Exception:
+            pass
+
+    return found
+
+
 def _load_pdf(
     path: Path,
     min_chars_per_page: int,
@@ -274,7 +377,7 @@ def _load_pdf(
 ) -> tuple[list[PageText], list[dict[str, Any]], list[str], dict[str, Any], str]:
     """Adaptador PDF: PyMuPDF en Desktop-Full, fallback puro Python pypdf en PWA-Core."""
     raw_bytes = path.read_bytes()
-    active_tokens = inspect_pdf_active_content(raw_bytes)
+    active_tokens_set: set[str] = set(inspect_pdf_active_content(raw_bytes))
     hidden_spans: list[dict[str, Any]] = []
     pages: list[PageText] = []
     metadata: dict[str, Any] = {}
@@ -291,6 +394,8 @@ def _load_pdf(
         doc = fitz_module.open(stream=raw_bytes, filetype="pdf")
         try:
             metadata = {k: str(v) for k, v in (doc.metadata or {}).items() if v}
+            # Inspección estructural SEC-04 en páginas y /Annots vía PyMuPDF
+            active_tokens_set.update(_inspect_pymupdf_pages_and_annots(doc))
             # Verificar capas OCG ocultas
             try:
                 ocgs = doc.get_ocgs()
@@ -388,6 +493,10 @@ def _load_pdf(
         reader = PdfReader(io.BytesIO(raw_bytes))
         if reader.metadata:
             metadata = {str(k).lstrip("/"): str(v) for k, v in reader.metadata.items() if v}
+        try:
+            active_tokens_set.update(inspect_pypdf_pages_and_annots(reader))
+        except Exception:
+            pass
         for page_idx, page in enumerate(reader.pages):
             text = page.extract_text() or ""
             pages.append(PageText(page_number=page_idx + 1, text=text))
@@ -402,7 +511,7 @@ def _load_pdf(
             }
         )
 
-    return pages, hidden_spans, active_tokens, metadata, backend
+    return pages, hidden_spans, sorted(active_tokens_set), metadata, backend
 
 
 _SELF_DOI_RE = re.compile(r"\b(10\.\d{4,9}/[-._;()/:A-Za-z0-9]+)\b")

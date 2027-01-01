@@ -214,18 +214,93 @@ _PDF_ALWAYS_ACTIVE_TOKENS: list[tuple[str, bytes]] = [
 ]
 
 _PDF_DANGEROUS_ACTION_TYPES = {"/JavaScript", "/JS", "/Launch", "/URI", "/SubmitForm", "/ImportData"}
+_PDF_ANNOT_CLICK_DANGEROUS_ACTIONS = {"/JavaScript", "/JS", "/Launch", "/SubmitForm", "/ImportData"}
+
+
+def _resolve_pdf_obj(obj: Any) -> Any:
+    return obj.get_object() if hasattr(obj, "get_object") else obj
+
+
+def inspect_pypdf_pages_and_annots(reader: Any) -> set[str]:
+    """Inspecciona diccionarios de páginas y `/Annots` con pypdf en busca de `/AA`, `/JavaScript`, `/JS` y `/Launch` (SEC-04)."""
+    from pypdf.generic import ArrayObject, DictionaryObject
+
+    found: set[str] = set()
+
+    def _inspect_action_dict(act_obj: Any, *, allow_uri: bool, context_aa_tag: str | None = None) -> None:
+        act = _resolve_pdf_obj(act_obj)
+        if not isinstance(act, DictionaryObject):
+            return
+        action_s = str(act.get("/S", ""))
+        dangerous_set = _PDF_ANNOT_CLICK_DANGEROUS_ACTIONS if allow_uri else _PDF_DANGEROUS_ACTION_TYPES
+        if action_s in dangerous_set or "/JS" in act or "/JavaScript" in act:
+            if context_aa_tag:
+                found.add(context_aa_tag)
+            if action_s in ("/JavaScript", "/JS", "/Launch"):
+                found.add(action_s)
+            if "/JS" in act:
+                found.add("/JS")
+            if "/JavaScript" in act:
+                found.add("/JavaScript")
+        # Revisar cadena /Next de acciones encadenadas
+        nxt = act.get("/Next")
+        if nxt is not None:
+            nxt_obj = _resolve_pdf_obj(nxt)
+            if isinstance(nxt_obj, DictionaryObject):
+                _inspect_action_dict(nxt_obj, allow_uri=allow_uri, context_aa_tag=context_aa_tag)
+            elif isinstance(nxt_obj, ArrayObject):
+                for item in nxt_obj:
+                    _inspect_action_dict(item, allow_uri=allow_uri, context_aa_tag=context_aa_tag)
+
+    for page in reader.pages:
+        page_dict = _resolve_pdf_obj(page)
+        if not isinstance(page_dict, DictionaryObject):
+            continue
+        for direct_key in ("/JavaScript", "/JS", "/Launch"):
+            if direct_key in page_dict:
+                found.add(direct_key)
+
+        page_aa = page_dict.get("/AA")
+        if page_aa is not None:
+            aa_dict = _resolve_pdf_obj(page_aa)
+            if isinstance(aa_dict, DictionaryObject):
+                for sub_val in aa_dict.values():
+                    _inspect_action_dict(sub_val, allow_uri=False, context_aa_tag="/AA")
+
+        annots = page_dict.get("/Annots")
+        if annots is not None:
+            annots_obj = _resolve_pdf_obj(annots)
+            if isinstance(annots_obj, ArrayObject):
+                for raw_annot in annots_obj:
+                    annot = _resolve_pdf_obj(raw_annot)
+                    if not isinstance(annot, DictionaryObject):
+                        continue
+                    for direct_key in ("/JavaScript", "/JS", "/Launch"):
+                        if direct_key in annot:
+                            found.add(direct_key)
+                    annot_aa = annot.get("/AA")
+                    if annot_aa is not None:
+                        aa_dict = _resolve_pdf_obj(annot_aa)
+                        if isinstance(aa_dict, DictionaryObject):
+                            for sub_val in aa_dict.values():
+                                _inspect_action_dict(sub_val, allow_uri=False, context_aa_tag="/AA")
+                    annot_a = annot.get("/A")
+                    if annot_a is not None:
+                        # En /A de anotaciones (/Link), permitir /URI y /GoTo benignos pero bloquear /JavaScript, /JS, /Launch
+                        _inspect_action_dict(annot_a, allow_uri=True, context_aa_tag=None)
+    return found
 
 
 def inspect_pdf_active_content(raw_bytes: bytes) -> list[str]:
-    """Detecta objetos activos peligrosos en PDF (SEC-04), ignorando /OpenAction benignos de zoom (/Fit, /XYZ, /GoTo)."""
+    """Detecta objetos activos peligrosos en PDF (/Root, páginas y /Annots; SEC-04), ignorando /OpenAction benignos."""
     found: set[str] = set()
     for label, token in _PDF_ALWAYS_ACTIVE_TOKENS:
         pattern = re.compile(re.escape(token) + rb"(?=[\s<>\[\]()/%/])")
         if pattern.search(raw_bytes):
             found.add(label)
 
-    # Evaluar /OpenAction y /AA inspeccionando su estructura real para evitar falsos positivos
-    # con destinos benignos de vista inicial (ej. [page /FitH 810] o /S /GoTo).
+    # Evaluar /OpenAction, /AA y acciones en /Root, páginas y /Annots inspeccionando la estructura real
+    # para evitar falsos positivos con destinos benignos ([page /FitH ...], /GoTo) o hipervínculos /URI normales.
     inspected_structured = False
     try:
         import io
@@ -235,11 +310,11 @@ def inspect_pdf_active_content(raw_bytes: bytes) -> list[str]:
         reader = PdfReader(io.BytesIO(raw_bytes))
         root = reader.trailer.get("/Root")
         if root is not None:
-            root_obj = root.get_object()
+            root_obj = _resolve_pdf_obj(root)
             inspected_structured = True
             open_action = root_obj.get("/OpenAction")
             if open_action is not None:
-                oa_obj = open_action.get_object() if hasattr(open_action, "get_object") else open_action
+                oa_obj = _resolve_pdf_obj(open_action)
                 if isinstance(oa_obj, ArrayObject):
                     # Destino de navegación benigno ([page /FitH ...], [page /XYZ ...])
                     pass
@@ -249,13 +324,15 @@ def inspect_pdf_active_content(raw_bytes: bytes) -> list[str]:
                         found.add("/OpenAction")
             aa_obj = root_obj.get("/AA")
             if aa_obj is not None:
-                aa_dict = aa_obj.get_object() if hasattr(aa_obj, "get_object") else aa_obj
+                aa_dict = _resolve_pdf_obj(aa_obj)
                 if isinstance(aa_dict, DictionaryObject):
                     for sub_val in aa_dict.values():
-                        sub_obj = sub_val.get_object() if hasattr(sub_val, "get_object") else sub_val
+                        sub_obj = _resolve_pdf_obj(sub_val)
                         if isinstance(sub_obj, DictionaryObject):
-                            if str(sub_obj.get("/S", "")) in _PDF_DANGEROUS_ACTION_TYPES or "/JS" in sub_obj:
+                            if str(sub_obj.get("/S", "")) in _PDF_DANGEROUS_ACTION_TYPES or "/JS" in sub_obj or "/JavaScript" in sub_obj:
                                 found.add("/AA")
+            # Inspeccionar también páginas y /Annots más allá de /Root
+            found.update(inspect_pypdf_pages_and_annots(reader))
     except Exception:
         inspected_structured = False
 
@@ -266,8 +343,7 @@ def inspect_pdf_active_content(raw_bytes: bytes) -> list[str]:
             inner = oa_match.group(1)
             if any(tok in inner for tok in (b"/JavaScript", b"/JS", b"/Launch", b"/URI", b"/SubmitForm", b"/ImportData")):
                 found.add("/OpenAction")
-        aa_match = re.search(rb"/AA\s*<<([^>]{0,400})>>", raw_bytes)
-        if aa_match:
+        for aa_match in re.finditer(rb"/AA\s*<<([^>]{0,600})>>", raw_bytes):
             inner = aa_match.group(1)
             if any(tok in inner for tok in (b"/JavaScript", b"/JS", b"/Launch", b"/URI", b"/SubmitForm", b"/ImportData")):
                 found.add("/AA")

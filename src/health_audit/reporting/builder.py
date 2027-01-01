@@ -16,7 +16,10 @@ from health_audit.models import (
     ResubmissionDiff,
 )
 
-REPORT_CSP_HEADER = "default-src 'none'; style-src 'unsafe-inline'; img-src data:;"
+REPORT_CSP_HEADER = (
+    "default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; "
+    "style-src 'unsafe-inline'; img-src data:;"
+)
 
 
 def build_methods_citation(manifest: AuditManifest) -> str:

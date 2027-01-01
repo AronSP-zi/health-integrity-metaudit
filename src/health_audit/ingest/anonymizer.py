@@ -28,6 +28,30 @@ _CORRESPONDENCE_RE = re.compile(
 )
 
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+_RUT_CANDIDATE_RE = re.compile(r"\b(\d{1,2}\.?\d{3}\.?\d{3}-[\dKk])\b")
+_PHONE_INTL_RE = re.compile(r"(?<!\d)\+\d{1,3}[\s-]?(?:\(\d{1,4}\)[\s-]?)?\d{1,4}(?:[\s-]\d{2,4}){1,3}(?!\d)")
+_PHONE_LABELED_RE = re.compile(
+    r"(\b(?:tel(?:[eé]fono)?|phone|cel(?:ular)?|m[oó]vil|fax)\s*[:.]?\s*)(?:\+?\d[\d\s().\-]{6,18}\d)",
+    re.IGNORECASE,
+)
+_PHONE_PARENS_RE = re.compile(r"(?<!\d)\(\d{2,4}\)\s*\d{3,4}[\s-]\d{4}(?!\d)")
+
+
+def _validate_chilean_rut_mod11(rut_str: str) -> bool:
+    """Valida dígito verificador de RUT chileno (Módulo 11) para redactar solo RUTs reales sin dañar IDs científicos."""
+    cleaned = re.sub(r"[.\s]", "", rut_str.strip()).upper()
+    m = re.match(r"^(\d{7,8})-([\dK])$", cleaned)
+    if not m:
+        return False
+    body, dv = m.group(1), m.group(2)
+    total = 0
+    factor = 2
+    for ch in reversed(body):
+        total += int(ch) * factor
+        factor = 2 if factor == 7 else factor + 1
+    rem = 11 - (total % 11)
+    expected = "0" if rem == 11 else ("K" if rem == 10 else str(rem))
+    return dv == expected
 
 
 def strip_diacritics(text: str) -> str:
@@ -99,7 +123,7 @@ def anonymize_manuscript(
     sections: dict[str, str],
     first_page_text: str = "",
 ) -> AnonymizationResult:
-    """Ejecuta ING-02: extrae autores/ORCID/presencia binaria de afiliación y anonimiza el texto."""
+    """Ejecuta ING-02: extrae autores/ORCID/presencia binaria de afiliación y anonimiza texto y secciones."""
     header = sections.get("header", "")
     # Si header está vacío, usar los primeros 2500 caracteres como bloque de encabezado
     header_scope = header if header.strip() else full_text[:2500]
@@ -167,27 +191,45 @@ def anonymize_manuscript(
                     )
                 )
 
-    # 3. Redactar bloque de identidad del texto principal (nunca se filtra institución/país al motor)
+    # 3. Redactar bloque de identidad y PII (RUT Mod-11, correos, teléfonos) en texto principal y TODAS las secciones
     redactions = 0
 
-    def _redact_text(text_in: str) -> str:
+    def _redact_ruts(text_in: str) -> tuple[str, int]:
+        count = 0
+
+        def _repl(m: re.Match[str]) -> str:
+            nonlocal count
+            if _validate_chilean_rut_mod11(m.group(1)):
+                count += 1
+                return "[REDACTED_RUT]"
+            return m.group(0)
+
+        return _RUT_CANDIDATE_RE.sub(_repl, text_in), count
+
+    def _redact_text(text_in: str, *, redact_affiliations: bool = True) -> str:
         nonlocal redactions
         out = text_in
         out, n1 = _AUTHOR_LINE_RE.subn("Authors: [REDACTED_AUTHOR_BLOCK]", out)
-        out, n2 = _AFFILIATION_LINE_RE.subn("\n[REDACTED_AFFILIATION]", out)
+        n2 = 0
+        if redact_affiliations:
+            out, n2 = _AFFILIATION_LINE_RE.subn("\n[REDACTED_AFFILIATION]", out)
         out, n3 = _CORRESPONDENCE_RE.subn("[REDACTED_CORRESPONDENCE]", out)
         out, n4 = _EMAIL_RE.subn("[REDACTED_EMAIL]", out)
-        redactions += n1 + n2 + n3 + n4
+        out, n5 = _redact_ruts(out)
+        out, n6 = _PHONE_LABELED_RE.subn(r"\1[REDACTED_PHONE]", out)
+        out, n7 = _PHONE_INTL_RE.subn("[REDACTED_PHONE]", out)
+        out, n8 = _PHONE_PARENS_RE.subn("[REDACTED_PHONE]", out)
+        redactions += n1 + n2 + n3 + n4 + n5 + n6 + n7 + n8
         return out
 
     anon_sections: dict[str, str] = {}
     for sec_key, sec_val in sections.items():
-        if sec_key in ("header", "declarations"):
-            anon_sections[sec_key] = _redact_text(sec_val)
-        else:
-            anon_sections[sec_key] = sec_val
+        anon_sections[sec_key] = _redact_text(
+            sec_val,
+            redact_affiliations=(sec_key != "references"),
+        )
 
-    anon_full = _redact_text(full_text)
+    anon_full = _redact_text(full_text, redact_affiliations=True)
 
     lane = IsolatedIdentityLane(
         authors=authors,

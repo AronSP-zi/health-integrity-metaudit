@@ -65,7 +65,17 @@ health-audit run --input envio_v2/ --out audit_output/ --previous-manifest audit
 health-audit mail --manifest audit_output/<run_id>/audit_manifest.json --out audit_output/<run_id>/
 ```
 
-> **Nota de seguridad sobre `--run-sandbox` (`REP-05`):** La ejecución de scripts adjuntos es estrictamente *opt-in* y opera como ejecución acotada ***best-effort*** en subproceso (límites `RLIMIT_CPU`/`RLIMIT_AS`, copias de datos en solo lectura `0400`, entorno limpio y bloqueo en capa Python de `socket`/`urllib`). **No ofrece aislamiento a nivel de sistema operativo** (sin *namespaces*, *seccomp* ni virtualización): para ejecutar código de terceros no confiable, ejecute `health-audit` dentro de un contenedor o máquina virtual aislada.
+> **Nota de seguridad sobre `--run-sandbox` (`REP-05`):** La ejecución de scripts adjuntos es estrictamente *opt-in* y opera como ejecución acotada ***best-effort*** en subproceso (límites `RLIMIT_CPU`/`RLIMIT_AS`, copias de datos en solo lectura `0400`, entorno limpio y bloqueo en capa Python de `socket`/`urllib`). **No ofrece aislamiento a nivel de sistema operativo**: para ejecutar código de terceros no confiable, usa el [`Dockerfile`](Dockerfile) no-root (`auditor`) con aislamiento real de red y sistema de archivos:
+>
+> ```bash
+> docker build -t health-integrity-metaudit .
+> docker run --rm --network=none --read-only \
+>   --tmpfs /tmp:rw,noexec,nosuid,size=256m \
+>   --cap-drop=ALL --security-opt=no-new-privileges:true \
+>   --pids-limit=128 --memory=1g --cpus=1 \
+>   -v "$(pwd)/envio:/input:ro" -v "$(pwd)/audit_output:/output:rw" \
+>   health-integrity-metaudit run --input /input --out /output --offline --run-sandbox
+> ```
 
 ### Códigos de salida
 - `0`: `LIMPIO_O_MENOR`
