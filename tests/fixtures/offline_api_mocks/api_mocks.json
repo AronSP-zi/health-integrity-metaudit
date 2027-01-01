@@ -80,6 +80,13 @@
     "status": 404,
     "body": {}
   },
+  "https://doi.org/api/handles/10.9999/fabricated.2024.00001": {
+    "status": 404,
+    "body": {
+      "responseCode": 100,
+      "handle": "10.9999/fabricated.2024.00001"
+    }
+  },
   "https://api.datacite.org/dois/10.5281/zenodo.9999999": {
     "status": 200,
     "body": {

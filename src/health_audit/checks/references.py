@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import gzip
+import html
 import json
 import re
 import time
@@ -555,13 +556,228 @@ def extract_crossref_retraction_info(msg: dict[str, Any], fallback_doi: str = ""
     return None
 
 
+_HTML_META_TAG_RE = re.compile(r"<meta\b[^>]{1,600}>", re.IGNORECASE)
+_HTML_ATTR_RE = re.compile(
+    r'([A-Za-z_:\-]+)\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'>]+))',
+    re.IGNORECASE,
+)
+_HTML_TITLE_RE = re.compile(r"<title\b[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
+_CHALLENGE_OR_PAYWALL_RE = re.compile(
+    r"\b(?:just\s+a\s+moment|attention\s+required|verify\s+you\s+are\s+human|"
+    r"checking\s+your\s+browser|access\s+denied|403\s+forbidden|bot\s+verification|"
+    r"captcha|cf-browser-verification|please\s+enable\s+cookies|subscribe\s+to\s+read|"
+    r"sign\s+in\s+to\s+access|purchase\s+access)\b",
+    re.IGNORECASE,
+)
+
+
+def _extract_handle_target_url(handle_payload: dict[str, Any]) -> str:
+    """Extrae la URL destino (preferentemente HTTPS) desde una respuesta Handle System `responseCode == 1`."""
+    candidates: list[str] = []
+    for item in handle_payload.get("values") or []:
+        if not isinstance(item, dict):
+            continue
+        if str(item.get("type", "")).upper() != "URL":
+            continue
+        data_obj = item.get("data")
+        val = ""
+        if isinstance(data_obj, dict):
+            val = str(data_obj.get("value") or "").strip()
+        elif isinstance(data_obj, str):
+            val = data_obj.strip()
+        if val.lower().startswith(("https://", "http://")):
+            candidates.append(val)
+    for url in candidates:
+        if url.lower().startswith("https://"):
+            return url
+    return candidates[0] if candidates else ""
+
+
+def _extract_html_metadata(html_text: str) -> tuple[str, str, int | None]:
+    """Extrae deterministamente (title, first_author_surname, year) desde meta tags HTML o <title>."""
+    metas: dict[str, list[str]] = {}
+    for m in _HTML_META_TAG_RE.finditer(html_text[:250_000]):
+        attrs: dict[str, str] = {}
+        for am in _HTML_ATTR_RE.finditer(m.group(0)):
+            k = am.group(1).lower()
+            v = am.group(2) if am.group(2) is not None else (am.group(3) if am.group(3) is not None else (am.group(4) or ""))
+            attrs[k] = html.unescape(v).strip()
+        key = (attrs.get("name") or attrs.get("property") or "").lower().strip()
+        content = attrs.get("content", "").strip()
+        if key and content:
+            metas.setdefault(key, []).append(content)
+
+    title = ""
+    for key in ("citation_title", "dc.title", "dcterms.title", "og:title"):
+        vals = metas.get(key)
+        if vals and vals[0]:
+            title = re.sub(r"\s+", " ", vals[0]).strip()
+            break
+    if not title:
+        m_title = _HTML_TITLE_RE.search(html_text[:250_000])
+        if m_title:
+            title = re.sub(r"\s+", " ", html.unescape(m_title.group(1))).strip()
+
+    first_author = ""
+    for key in ("citation_author", "dc.creator", "author"):
+        vals = metas.get(key)
+        if vals and vals[0]:
+            raw_a = vals[0].strip()
+            if "," in raw_a:
+                first_author = raw_a.split(",", 1)[0].strip()
+            else:
+                parts = raw_a.split()
+                first_author = parts[-1] if parts else ""
+            if first_author:
+                break
+
+    year: int | None = None
+    for key in ("citation_publication_date", "citation_date", "dc.date", "article:published_time"):
+        vals = metas.get(key)
+        if vals and vals[0]:
+            ym = _YEAR_RE.search(vals[0])
+            if ym:
+                year = int(ym.group(1))
+                break
+
+    return title, first_author, year
+
+
+def _is_blocked_or_challenge_html(status_code: int, html_text: str, extracted_title: str) -> bool:
+    if status_code in (401, 402, 403, 429, 451):
+        return True
+    probe = f"{extracted_title}\n{html_text[:8000]}"
+    return bool(_CHALLENGE_OR_PAYWALL_RE.search(probe))
+
+
+def _resolve_via_handle_system(
+    doi: str,
+    encoded: str,
+    http_client: SafeHttpClient,
+    *,
+    max_html_bytes: int = 2_000_000,
+) -> tuple[str, dict[str, Any] | None]:
+    """Fallback mundial vía Handle System (`doi.org/api/handles/<doi>`) + CSL-JSON + HTML seguro.
+
+    Retorna:
+      - `("NOT_FOUND", ...)` SOLO cuando `responseCode == 100` (Handle Not Found a nivel mundial).
+      - `("FOUND", meta)` cuando `responseCode == 1` y se pudo extraer título vía CSL-JSON o HTML destino.
+      - `("HANDLE_VALID_UNVERIFIED_TITLE", meta)` cuando `responseCode == 1` pero el destino bloquea (403/CAPTCHA/paywall) o no expone título.
+      - `("ERROR", None)` cuando el Handle System falla por red/5xx/respuesta no concluyente.
+    """
+    try:
+        r_hdl = http_client.get(f"https://doi.org/api/handles/{encoded}", tier=1)
+    except (SecurityError, Exception):
+        return "ERROR", None
+
+    if r_hdl.status_code not in (200, 404):
+        return "ERROR", None
+
+    try:
+        payload = json.loads(r_hdl.body.decode("utf-8", errors="replace"))
+    except Exception:
+        return "ERROR", None
+    if not isinstance(payload, dict):
+        return "ERROR", None
+
+    resp_code = payload.get("responseCode")
+    if resp_code == 100:
+        return "NOT_FOUND", {"handle_response_code": 100}
+    if resp_code != 1:
+        return "ERROR", None
+
+    target_url = _extract_handle_target_url(payload)
+
+    # 2a. Intentar content negotiation oficial CSL-JSON en https://doi.org/<doi>
+    try:
+        r_csl = http_client.get(
+            f"https://doi.org/{encoded}",
+            tier=2,
+            extra_headers={"Accept": "application/vnd.citationstyles.csl+json"},
+            max_bytes=max_html_bytes,
+        )
+        if r_csl.status_code == 200 and r_csl.body:
+            csl = json.loads(r_csl.body.decode("utf-8", errors="replace"))
+            if isinstance(csl, dict):
+                csl_title = str(csl.get("title") or "").strip()
+                if csl_title:
+                    authors = csl.get("author") or []
+                    first_fam = ""
+                    if isinstance(authors, list) and authors and isinstance(authors[0], dict):
+                        first_fam = str(authors[0].get("family") or authors[0].get("literal") or "").strip()
+                    csl_year = _extract_crossref_year(csl)
+                    return "FOUND", {
+                        "source": "DOI Content Negotiation (CSL-JSON)",
+                        "doi": str(csl.get("DOI") or doi),
+                        "title": csl_title,
+                        "first_author": first_fam,
+                        "year": csl_year,
+                        "retraction_info": None,
+                        "handle_url": target_url,
+                    }
+    except (SecurityError, Exception):
+        pass
+
+    # 2b. GET seguro (nivel 2, max_bytes, timeout, sin evadir paywalls/CAPTCHAs) a la URL destino del Handle
+    if target_url and target_url.lower().startswith("https://"):
+        try:
+            r_page = http_client.get(
+                target_url,
+                tier=2,
+                extra_headers={"Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8"},
+                max_bytes=max_html_bytes,
+            )
+            if r_page.status_code in (401, 402, 403, 429, 451):
+                return "HANDLE_VALID_UNVERIFIED_TITLE", {
+                    "source": "Handle System (doi.org)",
+                    "doi": doi,
+                    "handle_url": target_url,
+                    "reason": f"HTTP {r_page.status_code} en página destino",
+                }
+            if r_page.status_code == 200 and r_page.body:
+                html_text = r_page.body[:500_000].decode("utf-8", errors="replace")
+                html_title, html_author, html_year = _extract_html_metadata(html_text)
+                if _is_blocked_or_challenge_html(r_page.status_code, html_text, html_title):
+                    return "HANDLE_VALID_UNVERIFIED_TITLE", {
+                        "source": "Handle System (doi.org)",
+                        "doi": doi,
+                        "handle_url": target_url,
+                        "reason": "Página destino protegida por CAPTCHA, paywall o bloqueo anti-bot",
+                    }
+                if html_title:
+                    return "FOUND", {
+                        "source": "Handle System + HTML metadata",
+                        "doi": doi,
+                        "title": html_title,
+                        "first_author": html_author,
+                        "year": html_year,
+                        "retraction_info": None,
+                        "handle_url": target_url,
+                    }
+        except (SecurityError, Exception) as exc:
+            return "HANDLE_VALID_UNVERIFIED_TITLE", {
+                "source": "Handle System (doi.org)",
+                "doi": doi,
+                "handle_url": target_url,
+                "reason": f"Acceso restringido o no verificable automáticamente ({type(exc).__name__})",
+            }
+
+    return "HANDLE_VALID_UNVERIFIED_TITLE", {
+        "source": "Handle System (doi.org)",
+        "doi": doi,
+        "handle_url": target_url,
+        "reason": "El Handle System confirma el DOI pero no se obtuvo título legible en la página destino",
+    }
+
+
 def _resolve_doi_online(
     doi: str,
     http_client: SafeHttpClient,
 ) -> tuple[str, dict[str, Any] | None]:
-    """Cascada REF-01a: Crossref -> OpenAlex -> DataCite.
+    """Cascada REF-01a: Crossref -> OpenAlex -> DataCite -> Handle System global (doi.org).
 
-    Retorna (status, normalized_metadata) donde status in {'FOUND', 'NOT_FOUND', 'ERROR'}.
+    Retorna (status, normalized_metadata) donde status in
+    {'FOUND', 'HANDLE_VALID_UNVERIFIED_TITLE', 'NOT_FOUND', 'ERROR'}.
     """
     encoded = quote(doi, safe="/();:_-.")
     had_network_error = False
@@ -650,7 +866,9 @@ def _resolve_doi_online(
 
     if had_network_error:
         return "ERROR", None
-    return "NOT_FOUND", None
+
+    # 4. Fallback mundial en Handle System (agencias regionales CNKI/JaLC/KISTI/mEDRA/Airiti, etc.)
+    return _resolve_via_handle_system(doi, encoded, http_client)
 
 
 def _extract_crossref_year(msg: dict[str, Any]) -> int | None:
@@ -1056,11 +1274,37 @@ def run_reference_checks(
                                 severity=Severity.CRITICO.value,
                                 pattern_class=PatternClass.COMPATIBLE_CON_MANIPULACION_O_FABRICACION.value,
                                 location=f"Referencia #{ref.index} (DOI: {ref.doi})",
-                                evidence=f"DOI inexistente: '{ref.doi}' devolvió HTTP 404 en Crossref, OpenAlex y DataCite.",
+                                evidence=(
+                                    f"DOI inexistente a nivel mundial: '{ref.doi}' devolvió HTTP 404 en Crossref, OpenAlex y DataCite, "
+                                    "y responseCode=100 (Handle Not Found) en el Handle System (doi.org)."
+                                ),
                                 normalized_target=f"doi_missing:{ref.doi}",
                                 evidence_fingerprint=f"404_all:{ref.doi}",
                             )
                         )
+                elif status == "HANDLE_VALID_UNVERIFIED_TITLE" and meta is not None:
+                    reason_detail = str(meta.get("reason") or "acceso restringido en página destino")
+                    target_url = str(meta.get("handle_url") or "")
+                    findings.append(
+                        make_finding(
+                            rule_id="REF-01b",
+                            family=FamilyCode.REF.value,
+                            layer="Capas 3-4",
+                            certainty=Certainty.DET.value,
+                            maturity=Maturity.STABLE.value,
+                            severity=Severity.INFORMATIVO.value,
+                            pattern_class=PatternClass.NEUTRO_INFORMATIVO.value,
+                            location=f"Referencia #{ref.index} (DOI: {ref.doi})",
+                            evidence=(
+                                f"DOI '{ref.doi}' es válido en el Handle System global (responseCode=1"
+                                f"{f', URL: {target_url}' if target_url else ''}), pero su título requiere verificación manual "
+                                f"({reason_detail})."
+                            ),
+                            normalized_target=f"doi_handle_valid_manual_title:{ref.doi}",
+                            evidence_fingerprint=f"handle_valid_unverified:{ref.doi}",
+                            human_review_required=True,
+                        )
+                    )
                 elif status == "FOUND" and meta is not None:
                     if meta.get("retraction_info"):
                         online_retractions_by_doi[ref.doi.lower()] = dict(meta["retraction_info"])

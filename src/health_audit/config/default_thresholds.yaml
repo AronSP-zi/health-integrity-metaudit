@@ -20,6 +20,7 @@ network:
     - "api.crossref.org"
     - "api.openalex.org"
     - "api.datacite.org"
+    - "doi.org"
     - "eutils.ncbi.nlm.nih.gov"
     - "pub.orcid.org"
     - "clinicaltrials.gov"

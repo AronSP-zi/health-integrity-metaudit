@@ -207,10 +207,12 @@ def test_tanda2_cal4_concurrent_ref_lookup_is_byte_for_byte_deterministic(tmp_pa
             # Simular llegadas fuera de orden distintas entre corrida A y corrida B
             if "miss1" in url:
                 time.sleep(0.06 if invert_delays else 0.005)
-                return HttpResponseData(status_code=404, headers={}, body=b"{}", final_url=url)
+                body = b'{"responseCode":100}' if "doi.org/api/handles/" in url else b"{}"
+                return HttpResponseData(status_code=404, headers={}, body=body, final_url=url)
             if "miss4" in url:
                 time.sleep(0.005 if invert_delays else 0.06)
-                return HttpResponseData(status_code=404, headers={}, body=b"{}", final_url=url)
+                body = b'{"responseCode":100}' if "doi.org/api/handles/" in url else b"{}"
+                return HttpResponseData(status_code=404, headers={}, body=body, final_url=url)
             if "ok2" in url:
                 body = json.dumps(
                     {"message": {"DOI": "10.1000/ok2", "title": ["Valid paper beta"], "author": [{"family": "Beta"}], "issued": {"date-parts": [[2021]]}}}
