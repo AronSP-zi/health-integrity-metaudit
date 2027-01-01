@@ -2,6 +2,7 @@
 
 const PYODIDE_INDEX_URL = "https://cdn.jsdelivr.net/pyodide/v0.27.5/full/";
 const PYODIDE_SCRIPT_URL = `${PYODIDE_INDEX_URL}pyodide.js`;
+const PYODIDE_SCRIPT_SRI = "sha384-rm4QcPMX69sqmX2kWiJa3BF02sgdJkVyATWkw5NHAxBUAvmLXhToWZYaP2wCcyEe";
 
 let pyodideInstance = null;
 let pyodideInitPromise = null;
@@ -104,7 +105,7 @@ function renderSelectedFiles() {
   el.clearBtn.disabled = !hasFiles;
 }
 
-function loadExternalScript(src) {
+function loadExternalScript(src, integrity) {
   return new Promise((resolve, reject) => {
     if (typeof window.loadPyodide === "function") {
       resolve();
@@ -114,8 +115,11 @@ function loadExternalScript(src) {
     script.src = src;
     script.async = true;
     script.crossOrigin = "anonymous";
+    if (integrity) {
+      script.integrity = integrity;
+    }
     script.onload = () => resolve();
-    script.onerror = () => reject(new Error("No se pudo cargar Pyodide desde jsDelivr."));
+    script.onerror = () => reject(new Error("No se pudo cargar Pyodide desde jsDelivr (o falló verificación SRI)."));
     document.head.appendChild(script);
   });
 }
@@ -141,7 +145,7 @@ async function ensurePyodideReady() {
 
   pyodideInitPromise = (async () => {
     setStatus("Cargando runtime Python/WASM (Pyodide)...", "loading");
-    await loadExternalScript(PYODIDE_SCRIPT_URL);
+    await loadExternalScript(PYODIDE_SCRIPT_URL, PYODIDE_SCRIPT_SRI);
 
     const pyodide = await window.loadPyodide({ indexURL: PYODIDE_INDEX_URL });
     setStatus("Cargando módulos nativos (numpy, scipy, pillow, pyyaml, lxml, requests)...", "loading");

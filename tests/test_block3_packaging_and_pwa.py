@@ -230,6 +230,9 @@ def test_web_pwa_static_assets_csp_and_security() -> None:
 
     js = (pwa_dir / "app.js").read_text(encoding="utf-8")
     assert "loadPyodide" in js
+    assert "sha384-rm4QcPMX69sqmX2kWiJa3BF02sgdJkVyATWkw5NHAxBUAvmLXhToWZYaP2wCcyEe" in js
+    assert "script.integrity = integrity" in js
+    assert 'script.crossOrigin = "anonymous"' in js
     assert '"lxml"' in js and '"requests"' in js and '"pyyaml"' in js
     assert "micropip" not in js
     assert "./wheels/manifest.json" in js
@@ -245,7 +248,7 @@ def test_web_pwa_static_assets_csp_and_security() -> None:
 
     sw = (pwa_dir / "service-worker.js").read_text(encoding="utf-8")
     assert "caches.open" in sw and "index.html" in sw
-    assert "v1.0.3" in sw
+    assert "v1.0.4" in sw
     assert "skipWaiting()" in sw and "clients.claim()" in sw
     assert "/wheels/" in sw and "/data/" in sw
 

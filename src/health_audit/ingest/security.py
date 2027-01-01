@@ -440,24 +440,57 @@ class SafeHttpClient:
         session.proxies = {"http": None, "https": None}  # type: ignore[dict-item]
         return session
 
-    def _raw_get(self, url: str, headers: dict[str, str]) -> HttpResponseData:
+    def _raw_get(
+        self,
+        url: str,
+        headers: dict[str, str],
+        max_bytes: int | None = None,
+    ) -> HttpResponseData:
         if self.transport is not None:
             return self.transport(url, headers, self.timeout)
         with self._build_session() as session:
-            resp = session.get(
+            with session.get(
                 url,
                 headers=headers,
                 timeout=self.timeout,
                 verify=True,
                 allow_redirects=False,
                 proxies={"http": None, "https": None},  # type: ignore[arg-type]
-            )
-            return HttpResponseData(
-                status_code=resp.status_code,
-                headers={k.lower(): v for k, v in resp.headers.items()},
-                body=resp.content,
-                final_url=url,
-            )
+                stream=True,
+            ) as resp:
+                resp_headers = {k.lower(): v for k, v in resp.headers.items()}
+                if resp.status_code in (301, 302, 303, 307, 308):
+                    return HttpResponseData(
+                        status_code=resp.status_code,
+                        headers=resp_headers,
+                        body=b"",
+                        final_url=url,
+                    )
+                if max_bytes is not None:
+                    cl_raw = resp_headers.get("content-length", "").strip()
+                    if cl_raw.isdigit() and int(cl_raw) > max_bytes:
+                        raise SecurityError(
+                            "SEC-04",
+                            f"Respuesta excede tamaño máximo permitido (Content-Length {cl_raw} > {max_bytes} bytes).",
+                        )
+                chunks: list[bytes] = []
+                total_bytes = 0
+                for chunk in resp.iter_content(chunk_size=65536):
+                    if not chunk:
+                        continue
+                    total_bytes += len(chunk)
+                    if max_bytes is not None and total_bytes > max_bytes:
+                        raise SecurityError(
+                            "SEC-04",
+                            f"Respuesta excede tamaño máximo permitido ({total_bytes} > {max_bytes} bytes; descarga abortada en streaming).",
+                        )
+                    chunks.append(chunk)
+                return HttpResponseData(
+                    status_code=resp.status_code,
+                    headers=resp_headers,
+                    body=b"".join(chunks),
+                    final_url=url,
+                )
 
     def _record_host_failure(self, hostname: str, reason: str) -> None:
         with self._lock:
@@ -519,8 +552,10 @@ class SafeHttpClient:
             last_exc: Exception | None = None
             for attempt in range(self.max_retries + 1):
                 try:
-                    response = self._raw_get(current_url, headers)
+                    response = self._raw_get(current_url, headers, max_bytes=max_bytes)
                     last_exc = None
+                except SecurityError:
+                    raise
                 except Exception as exc:
                     last_exc = exc
                     response = None

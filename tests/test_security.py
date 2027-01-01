@@ -106,6 +106,73 @@ def test_sec02_anti_ssrf_blocks_302_redirect_to_internal_metadata() -> None:
         client.get("https://oa.example.org/article.html", tier=2)
 
 
+def test_sec04_safe_http_client_aborts_streaming_download_before_materializing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """SafeHttpClient debe usar stream=True + iter_content(chunk_size=65536) y abortar al superar max_bytes."""
+    state: dict[str, object] = {
+        "stream_arg": None,
+        "chunk_size_arg": None,
+        "chunks_yielded": 0,
+        "closed": False,
+        "get_calls": 0,
+    }
+
+    class _FakeStreamingResponse:
+        status_code = 200
+        headers = {"Content-Type": "application/pdf"}  # Sin Content-Length para forzar lectura por chunks
+
+        def __enter__(self) -> "_FakeStreamingResponse":
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            state["closed"] = True
+
+        @property
+        def content(self) -> bytes:
+            raise AssertionError("No debe acceder a resp.content (materializaría todo en memoria)")
+
+        def iter_content(self, chunk_size: int = 1):
+            state["chunk_size_arg"] = chunk_size
+            # Stream potencialmente enorme (100 chunks de 64 KB = 6.4 MB); debe cortarse tras 3 chunks (> 150 KB)
+            for _ in range(100):
+                state["chunks_yielded"] = int(state["chunks_yielded"]) + 1  # type: ignore[arg-type]
+                yield b"X" * 65536
+
+    class _FakeSession:
+        trust_env = False
+        proxies = {"http": None, "https": None}
+
+        def __enter__(self) -> "_FakeSession":
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def get(self, _url: str, **kwargs: object) -> _FakeStreamingResponse:
+            state["get_calls"] = int(state["get_calls"]) + 1  # type: ignore[arg-type]
+            state["stream_arg"] = kwargs.get("stream")
+            return _FakeStreamingResponse()
+
+    client = SafeHttpClient(
+        online=True,
+        tier1_allowlist=["oa.example.org"],
+        resolver=lambda _h: ["93.184.216.34"],
+        max_retries=2,
+    )
+    monkeypatch.setattr(client, "_build_session", lambda: _FakeSession())
+
+    with pytest.raises(SecurityError, match="SEC-04"):
+        client.get("https://oa.example.org/huge.pdf", tier=1, max_bytes=150_000)
+
+    assert state["stream_arg"] is True
+    assert state["chunk_size_arg"] == 65536
+    # 3 chunks * 65536 = 196608 > 150000 -> abortado inmediatamente sin leer los 97 chunks restantes ni reintentar
+    assert state["chunks_yielded"] == 3
+    assert state["get_calls"] == 1
+    assert state["closed"] is True
+
+
 def test_sec04_blocks_xxe_payload() -> None:
     xxe_payload = (
         b'<?xml version="1.0"?>'
