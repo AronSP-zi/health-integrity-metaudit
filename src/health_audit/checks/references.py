@@ -9,6 +9,7 @@ import json
 import re
 import time
 from dataclasses import dataclass
+from datetime import date, datetime, timezone
 from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
@@ -407,6 +408,7 @@ def _load_retraction_snapshot(
 
     raw_meta = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
     by_doi: dict[str, dict[str, Any]] = {}
+    all_by_doi: dict[str, dict[str, Any]] = {}
     records: list[dict[str, Any]] = []
 
     if isinstance(data.get("dois"), dict):
@@ -418,17 +420,21 @@ def _load_retraction_snapshot(
             if not doi:
                 continue
             status = str(entry.get("status", "RETRACTED")).strip().upper()
-            # Un Reinstatement posterior a Retraction nunca se marca como retractado activo
-            if status != "RETRACTED":
-                continue
-            by_doi[doi] = {
+            normalized_entry: dict[str, Any] = {
                 "doi": doi,
                 "title": str(entry.get("title") or ""),
                 "retraction_date": str(entry.get("date") or entry.get("retraction_date") or ""),
-                "reason": str(entry.get("reason") or "Retracted"),
+                "date": str(entry.get("date") or entry.get("retraction_date") or ""),
+                "reason": str(entry.get("reason") or ("Retracted" if status == "RETRACTED" else "")),
                 "status": status,
+                "notices": list(entry.get("notices") or []) if isinstance(entry.get("notices"), list) else [],
                 "source": str(raw_meta.get("source") or "Retraction Watch Index"),
             }
+            all_by_doi[doi] = normalized_entry
+            # Un Reinstatement posterior a Retraction nunca se marca como retractado activo
+            if status != "RETRACTED":
+                continue
+            by_doi[doi] = normalized_entry
         is_full_index = loaded_from_external and (
             str(raw_meta.get("scope", "")) == "full-retraction-watch-index" or len(dois_map) >= 1000
         )
@@ -440,6 +446,7 @@ def _load_retraction_snapshot(
             "unique_dois": int(raw_meta.get("unique_dois") or len(dois_map)),
             "retracted_count": len(by_doi),
             "source": str(raw_meta.get("source") or "Retraction Watch Index"),
+            "all_by_doi": all_by_doi,
         }
         return by_doi, records, meta
 
@@ -449,9 +456,20 @@ def _load_retraction_snapshot(
             if not isinstance(rec, dict):
                 continue
             status = str(rec.get("status", "RETRACTED")).strip().upper()
-            if status == "REINSTATED":
-                continue
             doi = str(rec.get("doi", "")).strip().lower()
+            if doi:
+                all_by_doi[doi] = {
+                    "doi": doi,
+                    "title": str(rec.get("title") or ""),
+                    "retraction_date": str(rec.get("retraction_date") or rec.get("date") or ""),
+                    "date": str(rec.get("retraction_date") or rec.get("date") or ""),
+                    "reason": str(rec.get("reason") or ""),
+                    "status": status,
+                    "notices": list(rec.get("notices") or []) if isinstance(rec.get("notices"), list) else [],
+                    "source": str(raw_meta.get("source") or "Retraction Watch Curated Seed"),
+                }
+            if status != "RETRACTED":
+                continue
             records.append(rec)
             if doi:
                 by_doi[doi] = rec
@@ -467,6 +485,7 @@ def _load_retraction_snapshot(
         "unique_dois": len(by_doi),
         "retracted_count": len(by_doi),
         "source": str(raw_meta.get("source") or "Retraction Watch Curated Seed"),
+        "all_by_doi": all_by_doi,
     }
     return by_doi, records, meta
 
@@ -770,9 +789,208 @@ def _resolve_via_handle_system(
     }
 
 
+_DOI_PREFIX_NORM_RE = re.compile(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", re.IGNORECASE)
+
+_SYNTHESIS_OR_GUIDELINE_RE = re.compile(
+    r"\b(?:"
+    r"systematic\s+review|"
+    r"meta[\-\s]?analysis|"
+    r"meta[\-\s]?an[aá]lisis|"
+    r"revisi[oó]n\s+sistem[aá]tica|"
+    r"clinical\s+guideline|"
+    r"practice\s+guideline|"
+    r"gu[ií]a\s+cl[ií]nica|"
+    r"gu[ií]a\s+de\s+pr[aá]ctica\s+cl[ií]nica|"
+    r"umbrella\s+review|"
+    r"scoping\s+review"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def _normalize_secondary_doi(raw: Any) -> str:
+    """Normaliza un DOI secundario de Crossref a minúsculas sin prefijos URL ni puntuación sobrante."""
+    val = str(raw or "").strip()
+    if not val:
+        return ""
+    val = _DOI_PREFIX_NORM_RE.sub("", val).strip()
+    val = clean_doi(val).lower()
+    if not val.startswith("10.") or "/" not in val:
+        return ""
+    return val
+
+
+def _extract_crossref_date(msg: dict[str, Any]) -> str:
+    """Extrae fecha ISO YYYY-MM-DD de publicación desde un objeto message de Crossref."""
+    for key in ("published-print", "published-online", "issued", "created"):
+        iso = _format_date_parts(msg.get(key))
+        if iso:
+            return iso
+    return ""
+
+
+def _extract_crossref_secondary_dois(
+    msg: dict[str, Any],
+    *,
+    b_doi: str = "",
+    max_refs: int = 200,
+) -> list[str]:
+    """Extrae hasta `max_refs` DOIs secundarios normalizados desde `message.reference[].DOI` (orden determinista)."""
+    raw_refs = msg.get("reference")
+    if not isinstance(raw_refs, list) or max_refs <= 0:
+        return []
+    b_norm = _normalize_secondary_doi(b_doi)
+    collected: set[str] = set()
+    for item in raw_refs:
+        if len(collected) >= max_refs:
+            break
+        if not isinstance(item, dict):
+            continue
+        sec = _normalize_secondary_doi(item.get("DOI") or item.get("doi"))
+        if not sec or sec == b_norm:
+            continue
+        collected.add(sec)
+    return sorted(collected)
+
+
+def _extract_crossref_updates(msg: dict[str, Any]) -> list[dict[str, str]]:
+    """Extrae avisos de actualización/corrección/retractación registrados sobre B en Crossref."""
+    updates: list[dict[str, str]] = []
+    for field in ("updated-by", "update-by", "update-to"):
+        items = msg.get(field)
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            kind = f"{item.get('type', '')} {item.get('label', '')}".strip().lower()
+            dt = _format_date_parts(item.get("updated"))
+            if not dt and isinstance(item.get("date"), str):
+                dt = item["date"].strip()
+            updates.append(
+                {
+                    "field": field,
+                    "kind": kind,
+                    "date": dt,
+                    "doi": str(item.get("DOI") or "").strip(),
+                }
+            )
+
+    rel = msg.get("relation")
+    if isinstance(rel, dict):
+        for rel_key in ("is-corrected-by", "is-updated-by", "is-retracted-by", "has-expression-of-concern"):
+            rel_items = rel.get(rel_key)
+            if isinstance(rel_items, list) and rel_items:
+                for item in rel_items:
+                    notice_id = str(item.get("id", "")) if isinstance(item, dict) else ""
+                    updates.append(
+                        {
+                            "field": f"relation.{rel_key}",
+                            "kind": rel_key,
+                            "date": "",
+                            "doi": notice_id,
+                        }
+                    )
+    return updates
+
+
+def _parse_iso_date_safe(raw: str, *, fallback_year: int | None = None) -> date | None:
+    """Convierte YYYY-MM-DD / YYYY-MM / YYYY (o fallback_year) en datetime.date determinista."""
+    text = (raw or "").strip()
+    if text:
+        head = text.split("T", 1)[0].split(" ", 1)[0].strip()
+        m_full = re.match(r"^(\d{4})-(\d{1,2})-(\d{1,2})$", head)
+        if m_full:
+            try:
+                return date(int(m_full.group(1)), int(m_full.group(2)), int(m_full.group(3)))
+            except ValueError:
+                pass
+        m_ym = re.match(r"^(\d{4})-(\d{1,2})$", head)
+        if m_ym:
+            try:
+                return date(int(m_ym.group(1)), int(m_ym.group(2)), 1)
+            except ValueError:
+                pass
+        m_y = re.match(r"^(\d{4})$", head)
+        if m_y:
+            try:
+                return date(int(m_y.group(1)), 1, 1)
+            except ValueError:
+                pass
+    if fallback_year and 1800 <= fallback_year <= 2100:
+        return date(fallback_year, 1, 1)
+    return None
+
+
+def _is_synthesis_or_guideline_title(title: str) -> bool:
+    """Detecta si el título de B corresponde a evidencia sintetizada o guía clínica de alto impacto."""
+    if not title:
+        return False
+    return bool(_SYNTHESIS_OR_GUIDELINE_RE.search(title))
+
+
+def _has_post_retraction_correction_or_notice(
+    b_doi: str,
+    b_updates: list[dict[str, str]],
+    r_ret_date: date,
+    rw_all_by_doi: dict[str, dict[str, Any]],
+) -> bool:
+    """Determina si B registra corrección/errata/retractación/EoC posterior a la retractación de R."""
+    b_rw = rw_all_by_doi.get(b_doi)
+    if b_rw is not None:
+        b_status = str(b_rw.get("status", "")).upper()
+        notices = b_rw.get("notices") or []
+        if isinstance(notices, list) and notices:
+            for notice in notices:
+                if not isinstance(notice, dict):
+                    continue
+                nature = str(notice.get("nature") or "").lower()
+                if any(tok in nature for tok in ("correction", "errat", "corrigend", "retract", "expression of concern")):
+                    ndt = _parse_iso_date_safe(str(notice.get("date") or ""))
+                    if ndt is not None and ndt >= r_ret_date:
+                        return True
+        if b_status in ("CORRECTION", "RETRACTED", "EXPRESSION_OF_CONCERN"):
+            b_dt = _parse_iso_date_safe(str(b_rw.get("date") or b_rw.get("retraction_date") or ""))
+            if b_dt is not None and b_dt >= r_ret_date:
+                return True
+
+    for upd in b_updates:
+        kind = str(upd.get("kind") or "").lower()
+        if any(tok in kind for tok in ("correction", "errat", "corrigend", "update", "retract", "concern", "withdraw")):
+            udt = _parse_iso_date_safe(str(upd.get("date") or ""))
+            if udt is not None and udt >= r_ret_date:
+                return True
+            if udt is None and str(upd.get("field") or "").startswith("relation."):
+                return True
+
+    return False
+
+
+def _classify_zombie_lineage_status(
+    *,
+    b_doi: str,
+    b_pub_date: date | None,
+    b_updates: list[dict[str, str]],
+    r_ret_date: date | None,
+    rw_all_by_doi: dict[str, dict[str, Any]],
+    ref_date: date,
+) -> tuple[str, float | None]:
+    """Clasifica la relación temporal B -> R y calcula años sin corrección registrada si aplica."""
+    if b_pub_date is None or r_ret_date is None:
+        return "FECHA_INDETERMINADA", None
+    if b_pub_date > r_ret_date:
+        return "POST_RETRACTACION_EN_B", None
+    if _has_post_retraction_correction_or_notice(b_doi, b_updates, r_ret_date, rw_all_by_doi):
+        return "PRE_RETRACTACION_CON_CORRECCION_EN_B", None
+    years_uncorrected = round(max(0.0, (ref_date - r_ret_date).days / 365.25), 1)
+    return "PRE_RETRACTACION_SIN_CORRECCION_EN_B", years_uncorrected
+
+
 def _resolve_doi_online(
     doi: str,
     http_client: SafeHttpClient,
+    *,
+    max_secondary_refs: int = 200,
 ) -> tuple[str, dict[str, Any] | None]:
     """Cascada REF-01a: Crossref -> OpenAlex -> DataCite -> Handle System global (doi.org).
 
@@ -791,14 +1009,25 @@ def _resolve_doi_online(
             authors = msg.get("author") or []
             first_fam = str(authors[0].get("family", "")) if authors and isinstance(authors[0], dict) else ""
             year = _extract_crossref_year(msg)
+            published_date = _extract_crossref_date(msg)
             ret_info = extract_crossref_retraction_info(msg, fallback_doi=doi)
+            resolved_doi = str(msg.get("DOI", doi))
+            secondary_dois = _extract_crossref_secondary_dois(
+                msg,
+                b_doi=resolved_doi,
+                max_refs=max_secondary_refs,
+            )
+            crossref_updates = _extract_crossref_updates(msg)
             return "FOUND", {
                 "source": "Crossref",
-                "doi": str(msg.get("DOI", doi)),
+                "doi": resolved_doi,
                 "title": str(titles[0]) if titles else "",
                 "first_author": first_fam,
                 "year": year,
+                "published_date": published_date,
                 "retraction_info": ret_info,
+                "secondary_dois": secondary_dois,
+                "crossref_updates": crossref_updates,
             }
         if r_cr.status_code not in (404,):
             had_network_error = True
@@ -834,7 +1063,10 @@ def _resolve_doi_online(
                 "title": oa_title,
                 "first_author": first_fam,
                 "year": data.get("publication_year"),
+                "published_date": str(data.get("publication_date") or ""),
                 "retraction_info": oa_ret,
+                "secondary_dois": [],
+                "crossref_updates": [],
             }
         if r_oa.status_code not in (404,):
             had_network_error = True
@@ -857,7 +1089,10 @@ def _resolve_doi_online(
                 "title": str(titles[0].get("title", "")) if titles and isinstance(titles[0], dict) else "",
                 "first_author": first_fam,
                 "year": attrs.get("publicationYear"),
+                "published_date": "",
                 "retraction_info": None,
+                "secondary_dois": [],
+                "crossref_updates": [],
             }
         if r_dc.status_code not in (404,):
             had_network_error = True
@@ -961,11 +1196,14 @@ def run_reference_checks(
     config: dict[str, Any],
     http_client: SafeHttpClient,
     rw_index_path: Path | None = None,
-) -> tuple[list[Finding], list[str], list[str], list[RuleNotVerified]]:
-    """Ejecuta REF-01a/b, REF-02a/b y REF-03."""
+    trace_zombie_lineage: bool = False,
+    fixed_timestamp: str | None = None,
+) -> tuple[list[Finding], list[str], list[str], list[str], list[RuleNotVerified]]:
+    """Ejecuta REF-01a/b, REF-02a/b, REF-02c (opt-in) y REF-03."""
     findings: list[Finding] = []
     executed: list[str] = []
     passed: list[str] = []
+    not_applicable: list[str] = []
     not_verified: list[RuleNotVerified] = []
 
     if pkg.is_scanned_pdf:
@@ -973,7 +1211,13 @@ def run_reference_checks(
             not_verified.append(
                 RuleNotVerified(rid, "PDF_SIN_CAPA_TEXTO_OCR_REQUERIDO", "Sin capa de texto extraíble.")
             )
-        return findings, executed, passed, not_verified
+        if trace_zombie_lineage:
+            not_verified.append(
+                RuleNotVerified("REF-02c", "PDF_SIN_CAPA_TEXTO_OCR_REQUERIDO", "Sin capa de texto extraíble.")
+            )
+        else:
+            not_applicable.append("REF-02c")
+        return findings, executed, passed, not_applicable, not_verified
 
     refs_text = anonymized_sections.get("references", "")
     refs = parse_references(refs_text, self_dois=pkg.self_dois)
@@ -981,16 +1225,34 @@ def run_reference_checks(
         not_verified.append(
             RuleNotVerified("REF-01a", "SIN_SECCION_REFERENCIAS", "No se detectaron entradas bibliográficas estructuradas.")
         )
-        return findings, executed, passed, not_verified
+        if trace_zombie_lineage:
+            not_verified.append(
+                RuleNotVerified("REF-02c", "SIN_SECCION_REFERENCIAS", "No se detectaron entradas bibliográficas estructuradas.")
+            )
+        else:
+            not_applicable.append("REF-02c")
+        return findings, executed, passed, not_applicable, not_verified
 
-    ref_cfg = config.get("thresholds", {}).get("ref_01", {})
+    thresholds_cfg = config.get("thresholds", {})
+    ref_cfg = thresholds_cfg.get("ref_01", {})
     min_title_sim = float(ref_cfg.get("min_title_similarity", 0.75))
     max_year_diff = int(ref_cfg.get("max_year_diff", 1))
     max_typo_dist = int(ref_cfg.get("max_typo_edit_distance", 2))
     max_workers = max(1, min(8, int(ref_cfg.get("max_workers", 4))))
     max_online_seconds = float(ref_cfg.get("max_online_seconds", 90.0))
 
-    ref03_cfg = config.get("thresholds", {}).get("ref_03", {})
+    ref02c_cfg = thresholds_cfg.get("ref_02c", {})
+    max_secondary_refs_per_b = max(
+        1,
+        int(
+            ref02c_cfg.get(
+                "max_secondary_refs_per_b",
+                thresholds_cfg.get("ref_02c_max_secondary_refs_per_b", 200),
+            )
+        ),
+    )
+
+    ref03_cfg = thresholds_cfg.get("ref_03", {})
     max_self_rate = float(ref03_cfg.get("self_citation_rate_max", 0.35))
     min_refs_self = int(ref03_cfg.get("min_references_for_self_citation", 10))
 
@@ -1004,7 +1266,7 @@ def run_reference_checks(
         for self_doi in pkg.self_dois[:2]:
             self_ret: dict[str, Any] | None = rw_by_doi.get(self_doi.lower())
             if self_ret is None and http_client.online:
-                s_stat, s_meta = _resolve_doi_online(self_doi, http_client)
+                s_stat, s_meta = _resolve_doi_online(self_doi, http_client, max_secondary_refs=0)
                 if s_stat == "FOUND" and s_meta and s_meta.get("retraction_info"):
                     self_ret = dict(s_meta["retraction_info"])
                 elif s_stat == "ERROR":
@@ -1086,12 +1348,16 @@ def run_reference_checks(
                     out["isbn_error"] = str(exc)
                     out["clean_isbn"] = clean_isbn
 
-            # 2. DOI online (Crossref -> OpenAlex -> DataCite)
+            # 2. DOI online (Crossref -> OpenAlex -> DataCite -> Handle System)
             if ref.doi and doi_syntax_ok.get(pos, False):
                 if _budget_exhausted():
                     out["budget_exceeded"] = True
                     return pos, out
-                status, meta = _resolve_doi_online(ref.doi, http_client)
+                status, meta = _resolve_doi_online(
+                    ref.doi,
+                    http_client,
+                    max_secondary_refs=(max_secondary_refs_per_b if trace_zombie_lineage else 0),
+                )
                 out["doi_status"] = status
                 out["doi_meta"] = meta
                 if status == "NOT_FOUND" and not _budget_exhausted():
@@ -1645,6 +1911,194 @@ def run_reference_checks(
     if not ref02b_hit:
         passed.append("REF-02b")
 
+    # --- REF-02c (opt-in): Rastreo de contaminación bibliográfica de segundo grado (Manuscrito -> B -> R) ---
+    if not trace_zombie_lineage:
+        not_applicable.append("REF-02c")
+    elif not http_client.online:
+        not_verified.append(
+            RuleNotVerified(
+                "REF-02c",
+                "MODO_OFFLINE",
+                (
+                    "El rastreo de linaje bibliográfico de segundo grado (--trace-zombie-lineage) "
+                    "requiere metadatos de referencias de segundo grado en línea (--online)."
+                ),
+            )
+        )
+    else:
+        executed.append("REF-02c")
+        ref_date = _parse_iso_date_safe((fixed_timestamp or "")[:10]) or datetime.now(timezone.utc).date()
+        rw_all_by_doi: dict[str, dict[str, Any]] = rw_meta.get("all_by_doi") or {}
+
+        # Recolectar referencias B resueltas (reutilizando message.reference[].DOI ya obtenido de Crossref: 0 peticiones extra)
+        resolved_b_by_doi: dict[str, dict[str, Any]] = {}
+        for pos, ref in enumerate(refs):
+            res_data = online_results.get(pos, {})
+            if res_data.get("doi_status") != "FOUND":
+                continue
+            meta = res_data.get("doi_meta")
+            if not isinstance(meta, dict):
+                continue
+            b_doi = _normalize_secondary_doi(meta.get("doi") or ref.doi)
+            if not b_doi:
+                continue
+            sec_dois = [
+                d for d in (meta.get("secondary_dois") or []) if isinstance(d, str) and d
+            ]
+            raw_title = re.sub(r"<[^>]+>", " ", str(meta.get("title") or ref.title or ""))
+            b_title = re.sub(r"\s+", " ", raw_title).strip()
+            b_year = meta.get("year") if meta.get("year") is not None else ref.year
+            b_pub_raw = str(meta.get("published_date") or "")
+            b_updates = list(meta.get("crossref_updates") or [])
+
+            if b_doi not in resolved_b_by_doi:
+                resolved_b_by_doi[b_doi] = {
+                    "doi": b_doi,
+                    "title": b_title,
+                    "year": int(b_year) if b_year is not None and str(b_year).isdigit() else None,
+                    "published_date": b_pub_raw,
+                    "secondary_dois": sorted(set(sec_dois)),
+                    "crossref_updates": b_updates,
+                }
+            else:
+                existing_b = resolved_b_by_doi[b_doi]
+                existing_b["secondary_dois"] = sorted(set(existing_b["secondary_dois"]) | set(sec_dois))
+
+        affected_b_entries: list[tuple[str, str, dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]] = []
+        for b_doi in sorted(resolved_b_by_doi.keys()):
+            b_info = resolved_b_by_doi[b_doi]
+            retracted_ancestors: list[dict[str, Any]] = []
+            eoc_ancestors: list[dict[str, Any]] = []
+            for r_doi in b_info["secondary_dois"]:
+                r_entry = rw_all_by_doi.get(r_doi)
+                if r_entry is None:
+                    continue
+                r_status = str(r_entry.get("status", "")).strip().upper()
+                # Exclusión obligatoria: ignorar REINSTATED o CORRECTION puro
+                if r_status in ("REINSTATED", "CORRECTION"):
+                    continue
+                if r_status == "RETRACTED":
+                    retracted_ancestors.append(r_entry)
+                elif r_status == "EXPRESSION_OF_CONCERN":
+                    eoc_ancestors.append(r_entry)
+
+            if retracted_ancestors:
+                retracted_ancestors.sort(key=lambda item: str(item.get("doi", "")))
+                eoc_ancestors.sort(key=lambda item: str(item.get("doi", "")))
+                first_r_doi = str(retracted_ancestors[0].get("doi", ""))
+                affected_b_entries.append((b_doi, first_r_doi, b_info, retracted_ancestors, eoc_ancestors))
+
+        # Orden determinista por (doi_b, doi_r)
+        affected_b_entries.sort(key=lambda item: (item[0], item[1]))
+        ref02c_hit = bool(affected_b_entries)
+
+        for b_doi, _first_r_doi, b_info, retracted_ancestors, eoc_ancestors in affected_b_entries:
+            b_year_val = b_info.get("year")
+            b_year_label = str(b_year_val) if b_year_val else "año s/d"
+            b_pub_date = _parse_iso_date_safe(str(b_info.get("published_date") or ""), fallback_year=b_year_val)
+            b_title = str(b_info.get("title") or "")
+            is_synthesis = _is_synthesis_or_guideline_title(b_title)
+
+            chain_parts: list[str] = []
+            r_dois_sorted: list[str] = []
+            for r_entry in retracted_ancestors:
+                r_doi = str(r_entry.get("doi") or "")
+                r_dois_sorted.append(r_doi)
+                r_ret_raw = str(r_entry.get("retraction_date") or r_entry.get("date") or "")
+                r_ret_date = _parse_iso_date_safe(r_ret_raw)
+                r_reason = str(r_entry.get("reason") or "").strip()
+
+                lineage_status, years_uncorrected = _classify_zombie_lineage_status(
+                    b_doi=b_doi,
+                    b_pub_date=b_pub_date,
+                    b_updates=b_info.get("crossref_updates") or [],
+                    r_ret_date=r_ret_date,
+                    rw_all_by_doi=rw_all_by_doi,
+                    ref_date=ref_date,
+                )
+
+                r_desc = f"DOI: {r_doi}, retractado: {r_ret_raw or 'fecha s/d'}"
+                if r_reason:
+                    r_desc += f", motivo: {r_reason}"
+
+                if lineage_status == "PRE_RETRACTACION_SIN_CORRECCION_EN_B" and years_uncorrected is not None:
+                    status_note = (
+                        f"lineage_status={lineage_status}; "
+                        f"years_uncorrected_since_retraction={years_uncorrected:.1f} años "
+                        "(aunque B se publicó antes de la retractación de R, B sigue activo en la literatura "
+                        "sin corrección registrada pese a apoyarse en un trabajo retractado)"
+                    )
+                elif lineage_status == "POST_RETRACTACION_EN_B":
+                    status_note = (
+                        f"lineage_status={lineage_status} "
+                        "(B se publicó con posterioridad a la fecha de retractación de R)"
+                    )
+                elif lineage_status == "PRE_RETRACTACION_CON_CORRECCION_EN_B":
+                    status_note = (
+                        f"lineage_status={lineage_status} "
+                        "(menor prioridad informativa: B registra una corrección o actualización posterior a la retractación de R)"
+                    )
+                else:
+                    status_note = (
+                        f"lineage_status={lineage_status} "
+                        "(fecha de publicación de B o fecha de retractación de R no disponible)"
+                    )
+
+                chain_parts.append(
+                    f"Manuscrito -> B (DOI: {b_doi}, año={b_year_label}) -> R ({r_desc}) [{status_note}]"
+                )
+
+            impact_note = (
+                "is_synthesis_or_guideline=True (evidencia sintetizada o guía clínica con mayor potencial "
+                "de efecto dominó en decisiones de salud)"
+                if is_synthesis
+                else "is_synthesis_or_guideline=False"
+            )
+            eoc_note = ""
+            if eoc_ancestors:
+                eoc_list = ", ".join(str(item.get("doi") or "") for item in eoc_ancestors)
+                eoc_note = (
+                    f" Aviso separado (sin mezclar con retractaciones): B también cita "
+                    f"{len(eoc_ancestors)} referencia(s) con Expression of Concern ({eoc_list})."
+                )
+
+            evidence_text = (
+                "Linaje bibliográfico de segundo grado detectado: "
+                + " ; ".join(chain_parts)
+                + f". {impact_note}.{eoc_note} "
+                "Revisión humana requerida: sin leer el texto completo de B no se confirma si B respaldó o refutó a R; "
+                "verifique si las conclusiones de B dependen del artículo retractado."
+            )
+
+            findings.append(
+                make_finding(
+                    rule_id="REF-02c",
+                    family=FamilyCode.REF.value,
+                    layer="Capas 3-4",
+                    certainty=Certainty.DET.value,
+                    maturity=Maturity.EXPERIMENTAL.value,
+                    severity=Severity.INFORMATIVO.value,
+                    pattern_class=PatternClass.NEUTRO_INFORMATIVO.value,
+                    location=f"Linaje bibliográfico (DOI B: {b_doi})",
+                    evidence=evidence_text,
+                    normalized_target=f"zombie_lineage:{b_doi}",
+                    evidence_fingerprint=f"{b_doi}|" + ",".join(r_dois_sorted),
+                    human_review_required=True,
+                )
+            )
+
+        if not ref02c_hit:
+            if not resolved_b_by_doi and (doi_lookup_errors > 0 or doi_budget_skipped > 0):
+                not_verified.append(
+                    RuleNotVerified(
+                        "REF-02c",
+                        "API_EXTERNA_NO_DISPONIBLE",
+                        "No se pudieron resolver metadatos Crossref de referencias B para rastrear linaje secundario.",
+                    )
+                )
+            else:
+                passed.append("REF-02c")
+
     # --- REF-03: Coherencia cita-bibliografía y tasa extrema de autocitación vía carril aislado ---
     executed.append("REF-03")
     ref03_issue = False
@@ -1720,4 +2174,4 @@ def run_reference_checks(
     if not ref03_issue:
         passed.append("REF-03")
 
-    return findings, executed, passed, not_verified
+    return findings, executed, passed, not_applicable, not_verified

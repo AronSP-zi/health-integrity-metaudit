@@ -39,6 +39,8 @@ thresholds:
     min_title_similarity: 0.75
     max_year_diff: 1
     max_typo_edit_distance: 2
+  ref_02c:
+    max_secondary_refs_per_b: 200
   ref_03:
     self_citation_rate_max: 0.35
     min_references_for_self_citation: 10

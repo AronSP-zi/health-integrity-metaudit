@@ -65,6 +65,7 @@ def run_audit(
     out_dir: Path,
     online: bool = False,
     verify_citations_fulltext: bool = False,
+    trace_zombie_lineage: bool = False,
     enable_heuristics: bool = False,
     run_sandbox: bool = False,
     appraisal_scale: str = "auto",
@@ -87,6 +88,7 @@ def run_audit(
     if profile == "pwa-core":
         online = False
         verify_citations_fulltext = False
+        trace_zombie_lineage = False
         run_sandbox = False
         prefer_pypdf = True
 
@@ -142,6 +144,7 @@ def run_audit(
     flags: dict[str, Any] = {
         "profile": profile,
         "verify_citations_fulltext": verify_citations_fulltext,
+        "trace_zombie_lineage": trace_zombie_lineage,
         "enable_heuristics": enable_heuristics,
         "run_sandbox": run_sandbox,
         "appraisal_scale": appraisal_scale,
@@ -273,8 +276,8 @@ def run_audit(
         rules_not_applicable.extend(bio_na)
         rules_not_verified.extend(bio_nv)
 
-        # Familia 6: Referencias y artículos zombies (REF-01..03)
-        ref_findings, ref_exec, ref_pass, ref_nv = run_reference_checks(
+        # Familia 6: Referencias y artículos zombies (REF-01..03, REF-02c opt-in)
+        ref_findings, ref_exec, ref_pass, ref_na, ref_nv = run_reference_checks(
             pkg=pkg,
             anonymized_text=anon.anonymized_text,
             anonymized_sections=anon.anonymized_sections,
@@ -282,10 +285,13 @@ def run_audit(
             config=config,
             http_client=http_client,
             rw_index_path=active_rw_index_path,
+            trace_zombie_lineage=trace_zombie_lineage,
+            fixed_timestamp=fixed_timestamp,
         )
         all_findings.extend(ref_findings)
         rules_executed.extend(ref_exec)
         rules_passed.extend(ref_pass)
+        rules_not_applicable.extend(ref_na)
         rules_not_verified.extend(ref_nv)
 
         # Familia 4: Estadística, psicometría y síntesis (NUM-01..08, PSI-01, SYN-01..02)
@@ -502,6 +508,12 @@ def build_parser() -> argparse.ArgumentParser:
     net_group.add_argument("--online", action="store_true", default=False, help="Habilita APIs académicas allowlist Nivel 1.")
 
     p_run.add_argument("--verify-citations-fulltext", action="store_true", default=False, help="Scraping ético OA (requiere --online).")
+    p_run.add_argument(
+        "--trace-zombie-lineage",
+        action="store_true",
+        default=False,
+        help="Rastreo opt-in de contaminación bibliográfica de segundo grado A->B->R (REF-02c; requiere --online).",
+    )
     p_run.add_argument("--enable-heuristics", action="store_true", default=False, help="Activa reglas heurísticas opcionales (META-02).")
     p_run.add_argument(
         "--run-sandbox",
@@ -553,6 +565,7 @@ def main(argv: list[str] | None = None) -> int:
                 out_dir=args.out,
                 online=bool(args.online),
                 verify_citations_fulltext=bool(args.verify_citations_fulltext),
+                trace_zombie_lineage=bool(args.trace_zombie_lineage),
                 enable_heuristics=bool(args.enable_heuristics),
                 run_sandbox=bool(args.run_sandbox),
                 appraisal_scale=args.appraisal_scale,
